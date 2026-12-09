@@ -3,6 +3,7 @@
 Toạ độ trên macOS tính bằng "point" (không phải pixel Retina), gốc ở góc trên-trái
 màn hình chính, giống Windows.
 """
+import subprocess
 import time
 
 import Quartz as Q
@@ -39,10 +40,41 @@ LINES_PER_NOTCH = 3.0  # 1 nấc cuộn trên Windows ~ 3 dòng
 PIXELS_PER_LINE = 10.0
 
 PERMISSION_HELP = (
-    "Không tạo được event tap. Hãy cấp quyền cho Terminal (hoặc app đang chạy lệnh này) tại:\n"
+    "Chưa có quyền điều khiển chuột/bàn phím. Hãy bật MagicShare (hoặc Terminal / app đang chạy lệnh này) tại:\n"
     "  System Settings > Privacy & Security > Accessibility\n"
-    "  System Settings > Privacy & Security > Input Monitoring\n"
-    "rồi chạy lại.")
+    "  System Settings > Privacy & Security > Input Monitoring")
+
+SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?"
+PERMISSIONS = (
+    # (tên, hàm kiểm tra, hàm xin quyền, trang trong System Settings)
+    ("Accessibility", Q.CGPreflightPostEventAccess, Q.CGRequestPostEventAccess, "Privacy_Accessibility"),
+    ("Input Monitoring", Q.CGPreflightListenEventAccess, Q.CGRequestListenEventAccess, "Privacy_ListenEvent"),
+)
+PERMISSION_POLL = 1.0  # giây giữa hai lần kiểm tra lại quyền
+
+
+def missing_permissions():
+    return [p for p in PERMISSIONS if not p[1]()]
+
+
+def request_permissions(log):
+    """Hiện hộp thoại xin quyền của macOS cho mọi quyền còn thiếu và mở trang cài đặt tương ứng.
+
+    macOS chỉ tự hiện hộp thoại ở lần xin đầu tiên, nên luôn mở thêm System Settings
+    để người dùng bật được công tắc. Trả về danh sách tên quyền còn thiếu."""
+    missing = missing_permissions()
+    for name, _, request, _ in missing:
+        request()  # thêm app vào danh sách trong System Settings và hiện hộp thoại (lần đầu)
+    missing = missing_permissions()
+    if missing:
+        log("Đang xin quyền: %s.\n%s\nApp sẽ tự chạy tiếp khi được cấp quyền."
+            % (", ".join(m[0] for m in missing), PERMISSION_HELP))
+        try:
+            subprocess.Popen(["open", SETTINGS_URL + missing[0][3]],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+    return [m[0] for m in missing]
 
 
 class MacBackend:
@@ -248,6 +280,27 @@ class MacBackend:
             self._session.log("Lỗi event tap: %r" % (e,))
             return event
 
+    def _create_tap(self, mask, stop):
+        """Tạo event tap; thiếu quyền thì tự xin quyền rồi chờ đến khi được cấp."""
+        asked = False
+        while not stop.is_set():
+            if not missing_permissions():
+                tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap,
+                                         Q.kCGEventTapOptionDefault, mask, self._on_event, None)
+                if tap is not None:
+                    if asked:
+                        self._session.log("Đã có quyền, bắt đầu chạy.")
+                    return tap
+            if not asked:
+                asked = True
+                if not request_permissions(self._session.log):
+                    # Quyền đã báo là có nhưng vẫn không tạo được tap: thường do macOS
+                    # chỉ áp dụng Input Monitoring sau khi mở lại app.
+                    self._session.log("Đã cấp quyền nhưng macOS chưa áp dụng. Nếu chờ lâu không chạy, "
+                                      "hãy tắt hẳn rồi mở lại app (hoặc Terminal).")
+            stop.wait(PERMISSION_POLL)
+        return None
+
     def run(self, session, stop):
         self._session = session
         mask = 0
@@ -256,10 +309,9 @@ class MacBackend:
             types += KEY_TYPES
         for t in types:
             mask |= Q.CGEventMaskBit(t)
-        self._tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap,
-                                       Q.kCGEventTapOptionDefault, mask, self._on_event, None)
+        self._tap = self._create_tap(mask, stop)
         if self._tap is None:
-            raise PermissionError(PERMISSION_HELP)
+            return  # bị dừng trong lúc chờ cấp quyền
         src = Q.CFMachPortCreateRunLoopSource(None, self._tap, 0)
         Q.CFRunLoopAddSource(Q.CFRunLoopGetCurrent(), src, Q.kCFRunLoopCommonModes)
         Q.CGEventTapEnable(self._tap, True)
