@@ -17,7 +17,7 @@ from mm.core import Session
 from mm.net import Link
 
 DEFAULTS = {"mode": None, "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
-            "clipboard": True}
+            "clipboard": True, "keyboard": True, "ctrl_is_cmd": True}
 
 
 LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "magicmouse.log")
@@ -50,6 +50,10 @@ def load_settings():
     p.add_argument("--speed", help="hệ số tốc độ con trỏ khi máy này bị điều khiển (số, hoặc 'auto')")
     p.add_argument("--no-clipboard", dest="clipboard", action="store_const", const=False,
                    help="không đồng bộ clipboard giữa 2 máy")
+    p.add_argument("--no-keyboard", dest="keyboard", action="store_const", const=False,
+                   help="không chia sẻ bàn phím")
+    p.add_argument("--no-ctrl-cmd", dest="ctrl_is_cmd", action="store_const", const=False,
+                   help="không đổi Ctrl (Windows) <-> Command (Mac)")
     p.add_argument("--config", default=os.path.join(here, "config.json"), help="file cấu hình JSON")
     a = p.parse_args()
 
@@ -92,16 +96,18 @@ def main():
     else:
         sys.exit("Chỉ hỗ trợ Windows và macOS.")
 
-    backend = Backend()
+    backend = Backend(bool(cfg["ctrl_is_cmd"])) if sys.platform == "darwin" else Backend()
     session = Session(backend, cfg["side"], cfg["speed"], is_server=cfg["mode"] == "server", log=log)
     link = Link(session, cfg["mode"], cfg["host"], int(cfg["port"]), cfg["password"], log=log)
     stop = threading.Event()
 
     if not cfg["password"]:
         log("CẢNH BÁO: chưa đặt mật khẩu, bất kỳ ai trong mạng cũng có thể điều khiển chuột máy này.")
-    log("MagicMouse (%s) - máy kia ở bên %s, clipboard %s. Nhấn Ctrl+C để thoát."
-        % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải", "bật" if cfg["clipboard"] else "tắt"))
+    log("MagicMouse (%s) - máy kia ở bên %s, clipboard %s, bàn phím %s. Nhấn Ctrl+C để thoát."
+        % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải",
+           "bật" if cfg["clipboard"] else "tắt", "bật" if cfg["keyboard"] else "tắt"))
     session.clipboard = bool(cfg["clipboard"])
+    session.keyboard = bool(cfg["keyboard"])
     if session.clipboard:
         threading.Thread(target=session.clipboard_loop, args=(stop,), daemon=True, name="mm-clip").start()
     link.start()

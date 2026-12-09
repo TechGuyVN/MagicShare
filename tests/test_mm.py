@@ -23,6 +23,7 @@ class FakeBackend:
         self.events = []
         self.buttons_down = False
         self.clip = None
+        self.keys = []
         self.seq = 0
 
     def bounds(self):
@@ -62,6 +63,12 @@ class FakeBackend:
 
     def scroll(self, dx, dy):
         self.events.append(("scroll", dx, dy))
+
+    def key(self, name, down):
+        self.keys.append((name, down))
+
+    def type_text(self, text):
+        self.keys.append(("text", text))
 
 
 def quiet(*_):
@@ -171,6 +178,88 @@ class CoreTest(unittest.TestCase):
         b.on_message({"t": "enter", "r": 0.5})
         self.assertEqual((a.state, b.state), (REMOTE, CONTROLLED))
         self.assertFalse(b.backend.grabbed)
+
+
+class KeyboardTest(unittest.TestCase):
+    def test_before_any_mouse_use_each_keyboard_types_locally(self):
+        a, b = pair()
+        self.assertFalse(a.on_local_key("a", True))
+        self.assertFalse(b.on_local_key("a", True))
+        self.assertEqual((a.backend.keys, b.backend.keys), ([], []))
+
+    def test_keys_follow_the_cursor(self):
+        a, b = pair()
+        a.on_local_move(1920, 500, 1, 0)  # chuột A sang màn hình B -> B active
+        self.assertTrue(a.on_local_key("ctrl_l", True))
+        self.assertTrue(a.on_local_key("c", True))
+        self.assertTrue(a.on_local_key("c", False))
+        self.assertTrue(a.on_local_key("ctrl_l", False))
+        self.assertEqual(b.backend.keys, [("ctrl_l", True), ("c", True), ("c", False), ("ctrl_l", False)])
+        self.assertFalse(b.on_local_key("x", True))  # bàn phím của B gõ ngay tại B
+        self.assertFalse(b.on_local_key("x", False))
+        # Chuột quay về A -> A active: bàn phím A gõ tại A, bàn phím B gõ sang A.
+        a.on_local_move(1919, 500, -50, 0)
+        self.assertEqual((a.state, b.state), (LOCAL, LOCAL))
+        self.assertFalse(a.on_local_key("a", True))
+        self.assertTrue(b.on_local_key("z", True))
+        self.assertTrue(b.on_local_key("z", False))
+        self.assertEqual(a.backend.keys, [("z", True), ("z", False)])
+
+    def test_local_mouse_claims_keyboard_back(self):
+        a, b = pair()
+        a.on_local_move(1920, 500, 1, 0)
+        a.on_local_move(1919, 500, -50, 0)  # A active, B đang gõ sang A
+        self.assertTrue(b.on_local_key("q", True))
+        self.assertTrue(b.on_local_key("q", False))
+        b.on_local_move(700, 400, 2, 1)  # rung nhẹ: chưa giành
+        self.assertTrue(b.on_local_key("q", True))
+        self.assertTrue(b.on_local_key("q", False))
+        b.on_local_move(700, 400, 30, 10)  # dùng chuột của B thật sự -> B active
+        self.assertFalse(b.on_local_key("w", True))
+        self.assertTrue(a.on_local_key("e", True))  # giờ bàn phím A gõ sang B
+        self.assertEqual(b.backend.keys, [("e", True)])
+
+    def test_key_release_follows_its_press(self):
+        a, b = pair()
+        self.assertFalse(a.on_local_key("shift_l", True))  # nhấn khi A active
+        a.on_local_move(1920, 500, 1, 0)  # rồi sang B
+        self.assertFalse(a.on_local_key("shift_l", False))  # nhả vẫn về A, không kẹt Shift
+        self.assertTrue(a.on_local_key("a", True))  # nhấn khi B active
+        a.on_local_move(1919, 500, -50, 0)  # rồi về A
+        self.assertTrue(a.on_local_key("a", False))  # nhả vẫn sang B
+        self.assertEqual(b.backend.keys, [("a", True), ("a", False)])
+
+    def test_unicode_text_and_bad_key_names(self):
+        a, b = pair()
+        a.on_local_move(1920, 500, 1, 0)
+        self.assertTrue(a.on_local_text("ệ", True))
+        self.assertTrue(a.on_local_text("", False))
+        b.on_message({"t": "k", "n": "khong-co-phim-nay", "d": True})
+        self.assertEqual(b.backend.keys, [("text", "ệ")])
+
+    def test_disconnect_releases_held_keys(self):
+        a, b = pair()
+        a.on_local_move(1920, 500, 1, 0)
+        a.on_local_key("ctrl_l", True)
+        a.on_disconnected()
+        b.on_disconnected()
+        self.assertEqual(b.backend.keys, [("ctrl_l", True), ("ctrl_l", False)])
+        self.assertFalse(a.on_local_key("a", True))
+
+    def test_old_peer_never_swallows_keys(self):
+        a, b = pair()
+        a.peer_keyboard = False
+        a.on_local_move(1920, 500, 1, 0)
+        self.assertFalse(a.on_local_key("a", True))
+
+    def test_key_table_is_consistent(self):
+        from mm.keys import KEYS, mac_tables
+        self.assertEqual(len({k[0] for k in KEYS}), len(KEYS))
+        self.assertEqual(len({(k[1], k[2]) for k in KEYS}), len(KEYS))
+        self.assertEqual(len({k[3] for k in KEYS}), len(KEYS))
+        by_name, by_code = mac_tables(True)
+        self.assertEqual((by_name["ctrl_l"], by_name["meta_l"], by_code[55]), (55, 59, "ctrl_l"))
+        self.assertEqual(mac_tables(False)[0]["ctrl_l"], 59)
 
 
 class ClipboardTest(unittest.TestCase):

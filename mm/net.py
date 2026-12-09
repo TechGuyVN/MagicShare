@@ -203,7 +203,8 @@ class Link:
         l, t, r, b = self.session.backend.bounds()
         nonce = secrets.token_hex(16)
         c.send({"t": "hello", "v": PROTO, "nonce": nonce, "w": int(r - l), "h": int(b - t),
-                "clip": bool(self.session.clipboard)})
+                "clip": bool(self.session.clipboard),
+                "kbd": bool(self.session.keyboard)})
         hello = c.recv()
         if hello.get("t") != "hello" or hello.get("v") != PROTO:
             raise ConnectionError("máy kia không dùng cùng phiên bản MagicMouse")
@@ -222,6 +223,7 @@ class Link:
         salt = "|".join(sorted((nonce, peer_nonce))).encode()
         self._ckey = hashlib.pbkdf2_hmac("sha256", self.key, salt, 50000)
         self.session.peer_clipboard = bool(hello.get("clip"))
+        self.session.peer_keyboard = bool(hello.get("kbd"))
         return int(hello.get("w", 0)), int(hello.get("h", 0))
 
     def _serve(self, sock):

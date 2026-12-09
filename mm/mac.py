@@ -7,6 +7,8 @@ import time
 
 import Quartz as Q
 
+from .keys import mac_tables
+
 try:
     from AppKit import NSPasteboard, NSPasteboardTypeString
 except ImportError:  # thiếu AppKit thì chỉ mất tính năng clipboard
@@ -26,6 +28,13 @@ BUTTON_EVENTS = {
     "right": (Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp, Q.kCGEventRightMouseDragged),
 }
 OTHER_EVENTS = (Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp, Q.kCGEventOtherMouseDragged)
+KEY_TYPES = (Q.kCGEventKeyDown, Q.kCGEventKeyUp, Q.kCGEventFlagsChanged)
+CAPSLOCK = 57
+# keycode phím bổ trợ -> cờ chung (để gắn vào sự kiện bơm) và cờ riêng trái/phải (để biết nhấn hay nhả)
+MOD_FLAG = {56: 0x20000, 60: 0x20000, 59: 0x40000, 62: 0x40000,
+            58: 0x80000, 61: 0x80000, 55: 0x100000, 54: 0x100000}
+MOD_DEVICE_BIT = {59: 0x1, 56: 0x2, 60: 0x4, 55: 0x8, 54: 0x10, 58: 0x20, 61: 0x40, 62: 0x2000}
+ALL_MODS = 0x20000 | 0x40000 | 0x80000 | 0x100000
 LINES_PER_NOTCH = 3.0  # 1 nấc cuộn trên Windows ~ 3 dòng
 PIXELS_PER_LINE = 10.0
 
@@ -37,7 +46,11 @@ PERMISSION_HELP = (
 
 
 class MacBackend:
-    def __init__(self):
+    def __init__(self, ctrl_is_cmd=True):
+        self._name_to_mac, self._mac_to_name = mac_tables(ctrl_is_cmd)
+        self._mods = set()  # keycode các phím bổ trợ đang được bơm giữ
+        self._keys_down = set()
+        self._caps = False
         self._session = None
         self._tap = None
         self._bounds = None
@@ -110,9 +123,44 @@ class MacBackend:
             Q.CGAssociateMouseAndMouseCursorPosition(False)
 
     # ------------------------------------------------------------ bơm sự kiện
-    def _post(self, ev):
+    def _flags(self):
+        """Phím bổ trợ do máy kia giữ + phím bổ trợ đang giữ thật trên máy này."""
+        f = Q.CGEventSourceFlagsState(Q.kCGEventSourceStateHIDSystemState) & ALL_MODS
+        for kc in self._mods:
+            f |= MOD_FLAG[kc]
+        if self._caps:
+            f |= 0x10000
+        return f
+
+    def _post(self, ev, flags=None):
+        Q.CGEventSetFlags(ev, self._flags() if flags is None else flags)
         Q.CGEventSetIntegerValueField(ev, Q.kCGEventSourceUserData, MAGIC)
         Q.CGEventPost(Q.kCGHIDEventTap, ev)
+
+    def key(self, name, down):
+        kc = self._name_to_mac.get(name)
+        if kc is None:
+            return
+        if kc == CAPSLOCK:
+            if down:
+                self._caps = not self._caps
+            return
+        ev = Q.CGEventCreateKeyboardEvent(None, kc, bool(down))
+        if kc in MOD_FLAG:
+            (self._mods.add if down else self._mods.discard)(kc)
+            Q.CGEventSetType(ev, Q.kCGEventFlagsChanged)
+        else:
+            if down and kc in self._keys_down:
+                Q.CGEventSetIntegerValueField(ev, Q.kCGKeyboardEventAutorepeat, 1)
+            (self._keys_down.add if down else self._keys_down.discard)(kc)
+        self._post(ev)
+
+    def type_text(self, text):
+        n = len(text.encode("utf-16-le")) // 2
+        for down in (True, False):
+            ev = Q.CGEventCreateKeyboardEvent(None, 0, down)
+            Q.CGEventKeyboardSetUnicodeString(ev, n, text)
+            self._post(ev, 0)
 
     def move_to(self, x, y):
         ox, oy = self._pos
@@ -181,6 +229,16 @@ class MacBackend:
                 name = BUTTON_NAME.get(num)
                 if name:
                     swallow = s.on_local_button(name, etype in DOWN_TYPES)
+            elif etype in KEY_TYPES:
+                kc = Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventKeycode)
+                name = self._mac_to_name.get(kc)
+                if name and etype != Q.kCGEventFlagsChanged:
+                    swallow = s.on_local_key(name, etype == Q.kCGEventKeyDown)
+                elif name and kc == CAPSLOCK:
+                    swallow = s.on_local_key(name, True)
+                    s.on_local_key(name, False)
+                elif name and kc in MOD_DEVICE_BIT:
+                    swallow = s.on_local_key(name, bool(Q.CGEventGetFlags(event) & MOD_DEVICE_BIT[kc]))
             elif etype == Q.kCGEventScrollWheel:
                 dy = Q.CGEventGetDoubleValueField(event, Q.kCGScrollWheelEventFixedPtDeltaAxis1)
                 dx = Q.CGEventGetDoubleValueField(event, Q.kCGScrollWheelEventFixedPtDeltaAxis2)
@@ -193,7 +251,10 @@ class MacBackend:
     def run(self, session, stop):
         self._session = session
         mask = 0
-        for t in MOVE_TYPES + DOWN_TYPES + UP_TYPES + (Q.kCGEventScrollWheel,):
+        types = MOVE_TYPES + DOWN_TYPES + UP_TYPES + (Q.kCGEventScrollWheel,)
+        if session.keyboard:
+            types += KEY_TYPES
+        for t in types:
             mask |= Q.CGEventMaskBit(t)
         self._tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap,
                                        Q.kCGEventTapOptionDefault, mask, self._on_event, None)

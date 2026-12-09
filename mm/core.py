@@ -10,9 +10,13 @@ theo chiều dọc (0..1), sau đó gửi độ dịch chuyển (dx, dy); máy n
 ra pixel theo độ phân giải của chính nó.
 """
 import threading
+import time
+
+from .keys import NAMES
 
 LOCAL, REMOTE, CONTROLLED = "local", "remote", "controlled"
 MAX_CLIP = 1000000  # số ký tự tối đa của clipboard được đồng bộ
+CLAIM_DISTANCE = 25  # chuột máy này phải đi chừng này pixel mới giành lại bàn phím
 INSET = 4  # số pixel cách cạnh khi con trỏ vừa "nhảy" sang, tránh nhảy ngược lại ngay
 
 
@@ -35,6 +39,14 @@ class Session:
         self._lock = threading.Lock()
         self._vx = self._vy = 0.0  # vị trí con trỏ ảo khi CONTROLLED
         self._held = set()  # các nút đang được máy kia giữ trên máy này
+        self.keyboard = True
+        self.peer_keyboard = True  # máy kia có hỗ trợ bàn phím không (biết sau khi bắt tay)
+        # Bàn phím đi theo chuột: True = máy này đang "active" (có con trỏ), phím gõ ăn ở đây.
+        self._focus_me = True
+        self._fwd = set()  # phím đang nhấn mà lần nhấn đã được chuyển sang máy kia
+        self._kheld = set()  # phím máy kia đang giữ trên máy này
+        self._claim_acc = 0.0
+        self._claim_t = 0.0
         self.clipboard = True
         self.peer_clipboard = True  # máy kia có hỗ trợ clipboard không (biết sau khi bắt tay)
         self._clip = None  # nội dung clipboard gần nhất đã gửi/nhận (để không gửi vòng lại)
@@ -52,6 +64,11 @@ class Session:
                      "clipboard. Hãy cập nhật code máy kia (git pull) rồi chạy lại.")
         elif self.clipboard:
             self.log("Clipboard dùng chung: bật ở cả hai máy.")
+        if self.keyboard and not self.peer_keyboard:
+            self.log("CẢNH BÁO: máy kia đang chạy bản cũ hoặc đã tắt bàn phím -> KHÔNG chia sẻ được "
+                     "bàn phím. Hãy cập nhật code máy kia (git pull) rồi chạy lại.")
+        elif self.keyboard:
+            self.log("Bàn phím dùng chung: bật ở cả hai máy (phím ăn ở máy đang có chuột).")
         self.log("Màn hình máy này %dx%d, máy kia %dx%d, tốc độ x%.2f"
                  % (r - l, b - t, peer_w, peer_h, self.speed))
 
@@ -65,6 +82,11 @@ class Session:
             for btn in sorted(self._held):
                 actions.append(lambda b=btn: self.backend.button(b, False))
             self._held.clear()
+            for key in sorted(self._kheld):
+                actions.append(lambda k=key: self.backend.key(k, False))
+            self._kheld.clear()
+            self._fwd.clear()
+            self._focus_me = True
             self.state = LOCAL
         for a in actions:
             a()
@@ -116,6 +138,7 @@ class Session:
             return True
         if st != LOCAL or not self.connected:
             return False
+        self._claim(abs(dx) + abs(dy))
         l, t, r, b = self.backend.bounds()
         if self.side == "right":
             hit = x >= r - 1 and dx > 0
@@ -127,6 +150,7 @@ class Session:
             if self.state != LOCAL or not self.connected:
                 return False
             self.state = REMOTE
+            self._focus_me = False
         ratio = _clamp((y - t) / max(1.0, b - t - 1.0), 0.0, 1.0)
         self.backend.grab()
         self._send({"t": "enter", "r": ratio})
@@ -137,13 +161,63 @@ class Session:
         if self.state == REMOTE:
             self._send({"t": "b", "n": name, "d": bool(down)})
             return True
+        if down and self.state == LOCAL:
+            self._claim(CLAIM_DISTANCE)
         return False
 
     def on_local_scroll(self, dx, dy):
         if self.state == REMOTE:
             self._send({"t": "s", "x": dx, "y": dy})
             return True
+        if self.state == LOCAL:
+            self._claim(CLAIM_DISTANCE)
         return False
+
+    def _claim(self, amount):
+        """Chuột thật của máy này được dùng trong khi bàn phím đang ăn ở máy kia -> giành lại."""
+        if self._focus_me or not self.connected:
+            return
+        now = time.monotonic()
+        if now - self._claim_t > 0.4:
+            self._claim_acc = 0.0  # rung nhẹ, chạm nhầm trackpad thì không tính
+        self._claim_t = now
+        self._claim_acc += amount
+        if self._claim_acc < CLAIM_DISTANCE:
+            return
+        self._claim_acc = 0.0
+        with self._lock:
+            if self.state != LOCAL or self._focus_me:
+                return
+            self._focus_me = True
+        self._send({"t": "focus"})
+        self.log("Bàn phím: ăn ở máy này")
+
+    # ------------------------------------------- sự kiện từ bàn phím vật lý
+    def _keys_to_peer(self):
+        return self.keyboard and self.peer_keyboard and self.connected and not self._focus_me
+
+    def on_local_key(self, name, down):
+        if down:
+            if self._keys_to_peer():
+                self._fwd.add(name)
+                self._send({"t": "k", "n": name, "d": True})
+                return True
+            self._fwd.discard(name)
+            return False
+        # Lần nhả đi theo lần nhấn, để không phím nào bị kẹt ở máy kia khi đổi máy giữa chừng.
+        if name in self._fwd:
+            self._fwd.discard(name)
+            self._send({"t": "k", "n": name, "d": False})
+            return True
+        return False
+
+    def on_local_text(self, text, down):
+        """Ký tự Unicode do bộ gõ (vd. Unikey) bơm vào thay cho phím thật."""
+        if not self._keys_to_peer():
+            return False
+        if down:
+            self._send({"t": "u", "c": text})
+        return True
 
     def _set_clipboard(self, text):
         try:
@@ -181,6 +255,7 @@ class Session:
             self._vx = float(l + INSET if self.side == "left" else r - 1 - INSET)
             self._vy = top + _clamp(float(m.get("r", 0.5)), 0.0, 1.0) * (b - top - 1)
             self.state = CONTROLLED
+            self._focus_me = True
             x, y = int(round(self._vx)), int(round(self._vy))
             actions.append(lambda: be.move_to(x, y))
             self.log("<- chuột từ máy kia sang")
@@ -194,6 +269,7 @@ class Session:
             if out and not self._held:
                 ratio = _clamp((self._vy - top) / max(1.0, b - top - 1.0), 0.0, 1.0)
                 self.state = LOCAL
+                self._focus_me = False
                 self._send({"t": "leave", "r": ratio})
                 self.log("-> trả chuột về máy kia")
                 return
@@ -214,6 +290,20 @@ class Session:
                 return
             dx, dy = float(m.get("x", 0)), float(m.get("y", 0))
             actions.append(lambda: be.scroll(dx, dy))
+        elif t == "k":
+            name, down = str(m.get("n")), bool(m.get("d"))
+            if not self.keyboard or name not in NAMES:
+                return
+            (self._kheld.add if down else self._kheld.discard)(name)
+            actions.append(lambda: be.key(name, down))
+        elif t == "u":
+            text = m.get("c")
+            if self.keyboard and isinstance(text, str) and 0 < len(text) <= 8:
+                actions.append(lambda: be.type_text(text))
+        elif t == "focus":
+            if self.state == LOCAL and self._focus_me:
+                self._focus_me = False
+                self.log("Bàn phím: ăn ở máy kia")
         elif t == "leave":
             if self.state != REMOTE:
                 return
@@ -221,6 +311,7 @@ class Session:
             x = r - 1 - INSET if self.side == "right" else l + INSET
             y = top + _clamp(float(m.get("r", 0.5)), 0.0, 1.0) * (b - top - 1)
             self.state = LOCAL
+            self._focus_me = True
             pos = (int(x), int(round(y)))
             actions.append(lambda: be.ungrab(pos))
             self.log("<- chuột quay về máy này")

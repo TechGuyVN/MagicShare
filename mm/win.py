@@ -3,6 +3,8 @@ import ctypes
 import time
 from ctypes import wintypes
 
+from .keys import NAME_TO_WIN, WIN_TO_NAME
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -23,8 +25,23 @@ class MOUSEINPUT(ctypes.Structure):
                 ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
 
 
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
+
+
 class INPUT(ctypes.Structure):
-    _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
+    _anonymous_ = ("u",)
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
 
 
 user32.SetWindowsHookExW.argtypes = (ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD)
@@ -64,6 +81,10 @@ kernel32.GlobalLock.restype = wintypes.LPVOID
 kernel32.GlobalUnlock.argtypes = (wintypes.HGLOBAL,)
 kernel32.GlobalFree.argtypes = (wintypes.HGLOBAL,)
 CF_UNICODETEXT = 13
+user32.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
+user32.MapVirtualKeyW.restype = wintypes.UINT
+KEY_EXTENDED, KEY_UP, KEY_UNICODE, KEY_SCANCODE = 0x0001, 0x0002, 0x0004, 0x0008
+VK_PACKET = 0xE7
 
 WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x0200, 0x020A, 0x020E
 WM_XBUTTONDOWN, WM_XBUTTONUP = 0x020B, 0x020C
@@ -91,6 +112,9 @@ class WinBackend:
         self._session = None
         self._hook = None
         self._proc = HOOKPROC(self._on_hook)  # phải giữ tham chiếu
+        self._kproc = HOOKPROC(self._on_key_hook)
+        self._khook = None
+        self._surrogate = ""
         self._bounds = None
         self._bounds_at = 0.0
         self._wheel = [0.0, 0.0]
@@ -175,8 +199,25 @@ class WinBackend:
 
     # ------------------------------------------------------------ bơm sự kiện
     def _send(self, dx, dy, data, flags):
-        inp = INPUT(0, MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, MAGIC))
+        inp = INPUT(type=0, mi=MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, MAGIC))
         user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+    def _send_key(self, vk, scan, flags):
+        inp = INPUT(type=1, ki=KEYBDINPUT(vk, scan, flags, 0, MAGIC))
+        user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+    def key(self, name, down):
+        k = NAME_TO_WIN.get(name)
+        if k:
+            scan, ext = k
+            self._send_key(0, scan, KEY_SCANCODE | (KEY_EXTENDED if ext else 0) | (0 if down else KEY_UP))
+
+    def type_text(self, text):
+        raw = text.encode("utf-16-le", "replace")
+        for i in range(0, len(raw), 2):
+            unit = raw[i] | (raw[i + 1] << 8)
+            self._send_key(0, unit, KEY_UNICODE)
+            self._send_key(0, unit, KEY_UNICODE | KEY_UP)
 
     def move_to(self, x, y):
         l, t, r, b = self.bounds()
@@ -228,11 +269,49 @@ class WinBackend:
             return s.on_local_scroll(0.0, n) if msg == WM_MOUSEWHEEL else s.on_local_scroll(n, 0.0)
         return False
 
+    def _on_key_hook(self, code, wparam, lparam):
+        if code == 0:
+            d = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+            # Phím do bộ gõ (Unikey...) bơm vào vẫn được chuyển tiếp; chỉ bỏ qua phím của chính app này.
+            if d.dwExtraInfo != MAGIC and d.vkCode != 0xFF:
+                try:
+                    if self._dispatch_key(d):
+                        return 1
+                except Exception as e:  # không bao giờ để lỗi làm treo bàn phím
+                    self._session.log("Lỗi hook bàn phím: %r" % (e,))
+        return user32.CallNextHookEx(None, code, wparam, lparam)
+
+    def _dispatch_key(self, d):
+        s = self._session
+        down = not d.flags & 0x80
+        if d.vkCode == VK_PACKET:  # ký tự Unicode, scanCode chứa một đơn vị UTF-16
+            ch = chr(d.scanCode & 0xFFFF)
+            if not down:
+                return s.on_local_text("", False)
+            if 0xD800 <= ord(ch) <= 0xDBFF:  # nửa đầu của cặp surrogate, chờ nửa sau
+                self._surrogate = ch
+                return s.on_local_text("", False)
+            if 0xDC00 <= ord(ch) <= 0xDFFF:
+                ch = (self._surrogate + ch).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+            self._surrogate = ""
+            return s.on_local_text(ch, True)
+        scan = d.scanCode or user32.MapVirtualKeyW(d.vkCode, 0)
+        ext = 1 if d.flags & 0x01 else 0
+        name = WIN_TO_NAME.get((scan, ext)) or WIN_TO_NAME.get((scan, 0))
+        if not name:
+            return False
+        return s.on_local_key(name, down)
+
     def run(self, session, stop):
         self._session = session
-        self._hook = user32.SetWindowsHookExW(14, self._proc, kernel32.GetModuleHandleW(None), 0)
+        hmod = kernel32.GetModuleHandleW(None)
+        self._hook = user32.SetWindowsHookExW(14, self._proc, hmod, 0)
         if not self._hook:
             raise OSError("Không cài được hook chuột (mã lỗi %d)" % ctypes.get_last_error())
+        if session.keyboard:
+            self._khook = user32.SetWindowsHookExW(13, self._kproc, hmod, 0)
+            if not self._khook:
+                session.log("Không cài được hook bàn phím (mã lỗi %d)" % ctypes.get_last_error())
         msg = wintypes.MSG()
         try:
             while not stop.is_set():
@@ -244,3 +323,6 @@ class WinBackend:
         finally:
             user32.UnhookWindowsHookEx(self._hook)
             self._hook = None
+            if self._khook:
+                user32.UnhookWindowsHookEx(self._khook)
+                self._khook = None

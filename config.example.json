@@ -5,5 +5,7 @@
   "side": "right",
   "password": "doi-mat-khau-nay",
   "speed": 1.0,
-  "clipboard": true
+  "clipboard": true,
+  "keyboard": true,
+  "ctrl_is_cmd": true
 }
