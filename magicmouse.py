@@ -32,8 +32,7 @@ def log(msg):
     try:
         if _log_file is None:
             _log_file = open(LOG_PATH, "w", encoding="utf-8")
-        _log_file.write(line + "
-")
+        _log_file.write(line + "\n")
         _log_file.flush()
     except OSError:
         pass

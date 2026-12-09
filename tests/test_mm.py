@@ -262,6 +262,19 @@ class KeyboardTest(unittest.TestCase):
         self.assertEqual(mac_tables(False)[0]["ctrl_l"], 59)
 
 
+class EntryPointTest(unittest.TestCase):
+    def test_every_source_file_compiles(self):
+        import glob
+        import py_compile
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for path in [os.path.join(root, "magicmouse.py")] + glob.glob(os.path.join(root, "mm", "*.py")):
+            py_compile.compile(path, doraise=True)
+
+    def test_entry_point_imports(self):
+        import magicmouse
+        self.assertTrue(callable(magicmouse.main))
+
+
 class ClipboardTest(unittest.TestCase):
     def test_seal_roundtrip_and_tamper(self):
         key = b"k" * 32
