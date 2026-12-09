@@ -120,16 +120,24 @@ class Link:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((self.host or "0.0.0.0", self.port))
-        srv.listen(1)
+        srv.listen(8)
         self._listener = srv
         self.log("Đang chờ máy kia kết nối ở cổng %d ..." % self.port)
         while not self.stop.is_set():
             try:
                 sock, addr = srv.accept()
-            except OSError:
-                break
+            except OSError as e:
+                if self.stop.is_set():
+                    break
+                # Lỗi tạm thời (vd. máy kia ngắt trước khi kịp nhận): không được bỏ cuộc.
+                self.log("Lỗi khi nhận kết nối (%s), tiếp tục chờ ..." % e)
+                self.stop.wait(0.5)
+                continue
             self.log("Có kết nối từ %s" % addr[0])
-            self._serve(sock)
+            try:
+                self._serve(sock)
+            except Exception as e:
+                self.log("Lỗi không mong đợi khi phục vụ kết nối: %r" % (e,))
 
     def _run_discovery(self):
         """Server: trả lời gói dò tìm UDP để client tự tìm ra IP của máy này."""
@@ -193,7 +201,10 @@ class Link:
                 self.stop.wait(2)
                 continue
             warned = False
-            self._serve(sock)
+            try:
+                self._serve(sock)
+            except Exception as e:
+                self.log("Lỗi không mong đợi trong kết nối: %r" % (e,))
             self.stop.wait(2)
 
     def _mac(self, role, a, b):

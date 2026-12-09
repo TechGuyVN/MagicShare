@@ -9,9 +9,11 @@
 import argparse
 import json
 import os
+import queue
 import sys
 import threading
 import time
+import traceback
 
 from mm.core import Session
 from mm.net import Link
@@ -24,18 +26,43 @@ LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "magicmouse.
 _log_file = None
 
 
+_log_lock = threading.Lock()
+_log_queue = queue.Queue()
+
+
+def _console_printer():
+    while True:
+        line = _log_queue.get()
+        try:
+            print(line, flush=True)
+        except Exception:
+            pass
+        _log_queue.task_done()
+
+
 def log(msg):
-    """In ra màn hình và ghi vào magicmouse.log (file được tạo lại mỗi lần chạy)."""
+    """Ghi vào magicmouse.log (tạo lại mỗi lần chạy) và in ra màn hình.
+
+    Việc in ra màn hình do một luồng riêng làm: nếu cửa sổ terminal bị tạm dừng (đang bôi
+    đen chữ, Ctrl+S, ...) thì lệnh in sẽ treo, và không được phép kéo theo luồng mạng hay hook.
+    """
     global _log_file
     line = "[%s] %s" % (time.strftime("%H:%M:%S"), msg)
-    print(line, flush=True)
-    try:
-        if _log_file is None:
-            _log_file = open(LOG_PATH, "w", encoding="utf-8")
-        _log_file.write(line + "\n")
-        _log_file.flush()
-    except OSError:
-        pass
+    with _log_lock:
+        try:
+            if _log_file is None:
+                _log_file = open(LOG_PATH, "w", encoding="utf-8")
+            _log_file.write(line + "\n")
+            _log_file.flush()
+        except OSError:
+            pass
+    _log_queue.put(line)
+
+
+def _log_thread_crash(args):
+    name = args.thread.name if args.thread else "?"
+    detail = "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
+    log("LỖI trong luồng %s:\n%s" % (name, detail))
 
 
 def load_settings():
@@ -84,6 +111,8 @@ def main():
         except (AttributeError, ValueError):
             pass
     cfg = load_settings()
+    threading.Thread(target=_console_printer, daemon=True, name="mm-print").start()
+    threading.excepthook = _log_thread_crash
 
     if sys.platform == "win32":
         from mm.win import WinBackend as Backend
@@ -121,6 +150,9 @@ def main():
         link.close()
         session.on_disconnected()
     log("Đã thoát.")
+    end = time.time() + 1.0
+    while _log_queue.unfinished_tasks and time.time() < end:
+        time.sleep(0.02)
 
 
 if __name__ == "__main__":
