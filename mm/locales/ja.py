@@ -135,4 +135,5 @@ STRINGS = {
     'So Ctrl+C and Ctrl+V work the same on both machines': 'Ctrl+C と Ctrl+V を両方のマシンで同じように使えます',
     'Sound': 'サウンド',
     'Text, images and files: copy on one machine, paste on the other': 'テキスト、画像、ファイル: 片方でコピーしてもう一方で貼り付け',
+    'Accessibility permission was turned off. Restarting to ask for it again ...': 'アクセシビリティの許可がオフになりました。再度許可を求めるため再起動しています ...',
 }

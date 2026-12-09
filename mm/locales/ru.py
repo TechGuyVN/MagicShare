@@ -135,4 +135,5 @@ STRINGS = {
     'So Ctrl+C and Ctrl+V work the same on both machines': 'Чтобы Ctrl+C и Ctrl+V работали одинаково на обоих компьютерах',
     'Sound': 'Звук',
     'Text, images and files: copy on one machine, paste on the other': 'Текст, изображения и файлы: копируйте на одном компьютере, вставляйте на другом',
+    'Accessibility permission was turned off. Restarting to ask for it again ...': 'Разрешение «Универсальный доступ» было отключено. Перезапуск, чтобы запросить его снова ...',
 }

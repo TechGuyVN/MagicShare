@@ -135,4 +135,5 @@ STRINGS = {
     'So Ctrl+C and Ctrl+V work the same on both machines': '让 Ctrl+C 和 Ctrl+V 在两台电脑上用法相同',
     'Sound': '声音',
     'Text, images and files: copy on one machine, paste on the other': '文字、图片和文件：在一台电脑复制，在另一台粘贴',
+    'Accessibility permission was turned off. Restarting to ask for it again ...': '辅助功能权限已被关闭。正在重新启动以再次请求权限 ...',
 }

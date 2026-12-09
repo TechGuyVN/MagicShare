@@ -3,6 +3,8 @@
 Toạ độ trên macOS tính bằng "point" (không phải pixel Retina), gốc ở góc trên-trái
 màn hình chính, giống Windows.
 """
+import ctypes
+import ctypes.util
 import os
 import subprocess
 import sys
@@ -62,6 +64,27 @@ PROBE_EVERY = 3.0  # giây giữa hai lần hỏi một tiến trình mới xem 
 PROBE_MASK = 0
 for _t in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventKeyDown):
     PROBE_MASK |= Q.CGEventMaskBit(_t)
+
+
+try:
+    _hiservices = ctypes.CDLL(ctypes.util.find_library("ApplicationServices"))
+    _hiservices.AXIsProcessTrusted.restype = ctypes.c_bool
+except (OSError, AttributeError):
+    _hiservices = None
+TRUST_CHECK_EVERY = 1.0  # giây giữa hai lần kiểm tra quyền Accessibility còn được bật không
+
+
+def still_trusted():
+    """Quyền Accessibility của tiến trình này còn bật không (đọc trực tiếp, không bị nhớ đệm).
+
+    Tắt quyền khi event tap đang chặn sự kiện có thể làm treo chuột và bàn phím của cả máy,
+    nên phải phát hiện thật nhanh để gỡ tap ra."""
+    if _hiservices is None:
+        return True
+    try:
+        return bool(_hiservices.AXIsProcessTrusted())
+    except Exception:
+        return True
 
 
 def _can_create_tap():
@@ -344,7 +367,11 @@ class MacBackend:
     def _on_event(self, proxy, etype, event, refcon):
         try:
             if etype in (Q.kCGEventTapDisabledByTimeout, Q.kCGEventTapDisabledByUserInput):
-                Q.CGEventTapEnable(self._tap, True)
+                # Bị tắt quyền: KHÔNG bật lại tap (bật lại sẽ làm treo chuột/phím cả máy).
+                if self._tap is not None and still_trusted():
+                    Q.CGEventTapEnable(self._tap, True)
+                else:
+                    self._revoked = True
                 return event
             if Q.CGEventGetIntegerValueField(event, Q.kCGEventSourceUserData) == MAGIC:
                 return event
@@ -429,10 +456,33 @@ class MacBackend:
         src = Q.CFMachPortCreateRunLoopSource(None, self._tap, 0)
         Q.CFRunLoopAddSource(Q.CFRunLoopGetCurrent(), src, Q.kCFRunLoopCommonModes)
         Q.CGEventTapEnable(self._tap, True)
+        self._revoked = False
+        next_check = time.monotonic() + TRUST_CHECK_EVERY
         try:
             while not stop.is_set():
                 # Chạy từng nhịp ngắn để Ctrl+C có tác dụng.
                 Q.CFRunLoopRunInMode(Q.kCFRunLoopDefaultMode, 0.25, False)
+                if self._revoked or time.monotonic() >= next_check:
+                    next_check = time.monotonic() + TRUST_CHECK_EVERY
+                    if self._revoked or not still_trusted():
+                        self._release_tap(src)
+                        session.log(tr("Accessibility permission was turned off. Restarting to ask for it again ..."))
+                        raise NeedsRestart()
+                    if not Q.CGEventTapIsEnabled(self._tap):  # macOS tự tắt mà không báo
+                        Q.CGEventTapEnable(self._tap, True)
         finally:
-            Q.CGEventTapEnable(self._tap, False)
+            self._release_tap(src)
+
+    def _release_tap(self, src):
+        """Gỡ event tap và trả con trỏ về bình thường (gọi nhiều lần cũng không sao)."""
+        tap = self._tap
+        if tap is None:
+            return
+        self._tap = None
+        self._grabbed = False
+        try:
+            Q.CGEventTapEnable(tap, False)
+            Q.CFRunLoopRemoveSource(Q.CFRunLoopGetCurrent(), src, Q.kCFRunLoopCommonModes)
+            Q.CFMachPortInvalidate(tap)
+        finally:
             Q.CGAssociateMouseAndMouseCursorPosition(True)
