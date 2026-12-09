@@ -17,7 +17,10 @@ def _attach_std_streams():
 
 
 def main():
-    if "--engine" in sys.argv:
+    if "--perm-probe" in sys.argv:  # macOS: kiểm tra quyền trong một tiến trình mới (xem mm/mac.py)
+        from mm.mac import probe_main
+        probe_main()
+    elif "--engine" in sys.argv:
         sys.argv.remove("--engine")
         _attach_std_streams()
         import magicmouse

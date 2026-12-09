@@ -14,6 +14,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+from mm.core import RESTART_EXIT
 from mm.i18n import LANGS, get_lang, set_lang, tr
 from mm.paths import data_dir, is_frozen
 
@@ -342,6 +343,9 @@ class App:
             return
         code = proc.returncode
         self.proc = None
+        if code == RESTART_EXIT:  # phần lõi xin chạy lại (vd. vừa được cấp quyền trên macOS)
+            self.root.after(200, self.start)
+            return
         self.button.state(["!disabled"])
         self.button.configure(text=tr("Start"))
         self.set_state("error" if code else "stopped")

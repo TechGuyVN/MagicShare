@@ -22,6 +22,7 @@ fi
     && .venv/bin/python -m pip install --quiet -r requirements.txt pyinstaller \
     || fail "Installing libraries failed. Check your network connection and try again."
 
+./mac-signing-cert.sh || echo "Could not create the signing certificate; building unsigned."
 .venv/bin/python build.py || fail "Build failed (see the messages above)."
 
 open dist

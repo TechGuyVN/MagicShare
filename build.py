@@ -9,10 +9,34 @@ build-mac.command (chúng tự cài PyInstaller rồi gọi file này).
 """
 import os
 import shutil
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "MagicShare"
+BUNDLE_ID = "vn.magicshare.app"
+SIGN_IDENTITY = "MagicShare Local Signing"  # tạo bằng mac-signing-cert.sh
+
+
+def mac_app_running():
+    """True nếu bản build cũ trong dist/ đang chạy (build đè lên sẽ làm nó mất quyền)."""
+    exe = os.path.join(HERE, "dist", NAME + ".app", "Contents", "MacOS", NAME)
+    try:
+        out = subprocess.run(["pgrep", "-f", exe], capture_output=True, text=True).stdout
+    except OSError:
+        return False
+    return bool(out.strip())
+
+
+def mac_sign_identity():
+    """Chứng chỉ ký cố định nếu có: nhờ nó macOS giữ quyền Accessibility/Input Monitoring
+    qua các lần build. Không có thì PyInstaller ký tạm (ad-hoc), mỗi lần build phải cấp quyền lại."""
+    try:
+        out = subprocess.run(["security", "find-identity", "-p", "codesigning"],
+                             capture_output=True, text=True).stdout
+    except OSError:
+        return None
+    return SIGN_IDENTITY if '"%s"' % SIGN_IDENTITY in out else None
 
 
 def main():
@@ -27,6 +51,8 @@ def main():
         sys.exit("PyInstaller is missing. Run: python -m pip install pyinstaller")
 
     os.chdir(HERE)
+    if sys.platform == "darwin" and mac_app_running():
+        sys.exit("MagicShare in dist/ is running. Quit it (Cmd+Q) and build again.")
     old_exe = os.path.join(HERE, "dist", NAME + ".exe")
     if os.path.exists(old_exe):
         try:
@@ -45,7 +71,10 @@ def main():
         product = os.path.join(HERE, "dist", NAME + ".exe")
     elif sys.platform == "darwin":
         # Một gói .app (bên trong là thư mục; PyInstaller không khuyên dùng onefile cho .app).
-        args += ["--osx-bundle-identifier", "vn.magicshare.app",
+        identity = mac_sign_identity()
+        if identity:
+            args += ["--codesign-identity", identity]
+        args += ["--osx-bundle-identifier", BUNDLE_ID,
                  "--hidden-import", "mm.mac", "--hidden-import", "Quartz", "--hidden-import", "AppKit",
                  "--exclude-module", "mm.win"]
         product = os.path.join(HERE, "dist", NAME + ".app")
@@ -58,8 +87,11 @@ def main():
         sys.exit("Build failed: %s not found" % product)
     print("\nDONE: %s" % product)
     if sys.platform == "darwin":
-        print("On first run, allow MagicShare in System Settings > Privacy & Security >\n"
-              "Accessibility and Input Monitoring. Every rebuild needs the permissions again.")
+        if identity:
+            print("Signed with \"%s\": permissions granted once are kept across rebuilds." % identity)
+        else:
+            print("Not signed (run ./mac-signing-cert.sh once to fix): every rebuild needs the\n"
+                  "Accessibility and Input Monitoring permissions again.")
 
 
 if __name__ == "__main__":

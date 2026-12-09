@@ -16,7 +16,7 @@ import threading
 import time
 import traceback
 
-from mm.core import Session
+from mm.core import RESTART_EXIT, NeedsRestart, Session
 from mm.i18n import LANGS, set_lang, tr
 from mm.net import Link
 from mm.paths import data_dir
@@ -169,6 +169,14 @@ def main():
         backend.run(session, stop)
     except KeyboardInterrupt:
         pass
+    except NeedsRestart:
+        if not cfg["gui"]:
+            # Chạy từ Terminal: quyền thuộc về Terminal, phải mở lại Terminal mới có hiệu lực.
+            log(tr("Permission granted but macOS has not applied it yet. If nothing happens, quit and reopen the app (or Terminal)."))
+        stop.set()
+        link.close()
+        time.sleep(0.3)
+        sys.exit(RESTART_EXIT)
     except (OSError, PermissionError) as e:
         log(tr("ERROR: %s") % e)
         time.sleep(0.3)  # cho luồng in kịp đưa thông báo ra màn hình

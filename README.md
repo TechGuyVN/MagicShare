@@ -60,7 +60,7 @@ Máy build cần Python 3 (kèm tkinter) và mạng để tải PyInstaller; má
 Ghi chú cho bản đóng gói:
 
 - Thiết lập và log nằm ở `%APPDATA%\MagicShare` (Windows) hoặc `~/Library/Application Support/MagicShare` (macOS).
-- macOS: lần đầu chạy, app tự hiện hộp thoại xin quyền và mở System Settings; bật **MagicShare** (không phải Terminal) tại *Privacy & Security > Accessibility* và *Input Monitoring*. App không có chữ ký của Apple nên mỗi lần build lại phải cấp quyền lại; nếu chép app sang máy Mac khác, lần mở đầu phải nhấp chuột phải > **Open**.
+- macOS: lần đầu chạy, app tự hiện hộp thoại xin quyền và mở System Settings; bật **MagicShare** (không phải Terminal) tại *Privacy & Security > Accessibility* và *Input Monitoring*. `build-mac.command` tự tạo một chứng chỉ ký code cục bộ (`mac-signing-cert.sh`, lưu trong login keychain) và ký app bằng nó, nên quyền đã cấp được giữ qua các lần build. Sau khi bật quyền, app tự khởi động lại phần lõi để áp dụng, không cần bấm lại. App không có chữ ký của Apple, nên mỗi máy dùng chứng chỉ riêng và bản build từ máy khác vẫn cần cấp quyền lại; nếu chép app sang máy Mac khác, lần mở đầu phải nhấp chuột phải > **Open**.
 - Windows: một số phần mềm diệt virus có thể cảnh báo nhầm file `.exe` tự đóng gói vì nó cài hook chuột/bàn phím.
 
 ## Cấu hình

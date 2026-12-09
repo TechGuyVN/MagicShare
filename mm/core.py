@@ -18,11 +18,16 @@ from .keys import NAMES
 LOCAL, REMOTE, CONTROLLED = "local", "remote", "controlled"
 MAX_CLIP = 1000000  # số ký tự tối đa của clipboard được đồng bộ
 CLAIM_DISTANCE = 25  # chuột máy này phải đi chừng này pixel mới giành lại bàn phím
+RESTART_EXIT = 75  # mã thoát: phần lõi cần chạy lại (vd. vừa được cấp quyền trên macOS)
 INSET = 4  # số pixel cách cạnh khi con trỏ vừa "nhảy" sang, tránh nhảy ngược lại ngay
 
 
 def _clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
+
+
+class NeedsRestart(Exception):
+    """Phần lõi phải khởi động lại tiến trình mới áp dụng được thay đổi (xem RESTART_EXIT)."""
 
 
 class Session:

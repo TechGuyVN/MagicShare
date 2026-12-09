@@ -3,11 +3,14 @@
 Toạ độ trên macOS tính bằng "point" (không phải pixel Retina), gốc ở góc trên-trái
 màn hình chính, giống Windows.
 """
+import os
 import subprocess
+import sys
 import time
 
 import Quartz as Q
 
+from .core import NeedsRestart
 from .i18n import tr
 from .keys import mac_tables
 
@@ -51,11 +54,69 @@ PERMISSIONS = (
     ("Accessibility", Q.CGPreflightPostEventAccess, Q.CGRequestPostEventAccess, "Privacy_Accessibility"),
     ("Input Monitoring", Q.CGPreflightListenEventAccess, Q.CGRequestListenEventAccess, "Privacy_ListenEvent"),
 )
-PERMISSION_POLL = 1.0  # giây giữa hai lần kiểm tra lại quyền
+PERMISSION_POLL = 1.0  # giây giữa hai lần thử tạo lại event tap
+PROBE_EVERY = 3.0  # giây giữa hai lần hỏi một tiến trình mới xem quyền đã có chưa
+PROBE_MASK = 0
+for _t in (Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown, Q.kCGEventKeyDown):
+    PROBE_MASK |= Q.CGEventMaskBit(_t)
+
+
+def _can_create_tap():
+    tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap, Q.kCGEventTapOptionDefault,
+                             PROBE_MASK, lambda proxy, etype, event, refcon: event, None)
+    if tap is None:
+        return False
+    Q.CGEventTapEnable(tap, False)
+    return True
+
+
+def probe_main():
+    """Chạy trong tiến trình con (quyền đọc mới nhất): in JSON quyền còn thiếu và thoát 0 nếu đủ hết."""
+    import json
+    missing = [p[0] for p in PERMISSIONS if not p[1]()]
+    for name, _, request, _ in PERMISSIONS:
+        if name in missing:
+            request()  # đảm bảo app có mặt trong danh sách của System Settings
+    tap = _can_create_tap()
+    print(json.dumps({"missing": missing, "tap": tap}), flush=True)
+    sys.exit(0 if tap and not missing else 1)
+
+
+def probe_command():
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--perm-probe"]  # xem app.py
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return [sys.executable, "-c", "import sys; sys.path.insert(0, %r); "
+            "from mm.mac import probe_main; probe_main()" % root]
+
+
+def probe():
+    """Hỏi một tiến trình mới: macOS chỉ áp dụng quyền vừa cấp (nhất là Input Monitoring) cho
+    tiến trình mở sau đó, nên không tin kết quả kiểm tra trong tiến trình đang chạy.
+    Trả về (đủ quyền chưa, danh sách tên quyền còn thiếu hoặc None nếu không hỏi được)."""
+    import json
+    try:
+        r = subprocess.run(probe_command(), capture_output=True, text=True, timeout=10)
+        info = json.loads(r.stdout.strip().splitlines()[-1])
+        return r.returncode == 0, list(info.get("missing", []))
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return False, None
 
 
 def missing_permissions():
     return [p for p in PERMISSIONS if not p[1]()]
+
+
+def show_missing(names, log):
+    """Báo quyền còn thiếu và mở trang System Settings của quyền đầu tiên trong số đó."""
+    log(tr("Requesting permission: %s.\n%s\nThe app continues automatically once access is granted.")
+        % (", ".join(names), tr(PERMISSION_HELP)))
+    pane = {p[0]: p[3] for p in PERMISSIONS}.get(names[0])
+    if pane:
+        try:
+            subprocess.Popen(["open", SETTINGS_URL + pane], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
 
 def request_permissions(log):
@@ -63,19 +124,12 @@ def request_permissions(log):
 
     macOS chỉ tự hiện hộp thoại ở lần xin đầu tiên, nên luôn mở thêm System Settings
     để người dùng bật được công tắc. Trả về danh sách tên quyền còn thiếu."""
-    missing = missing_permissions()
-    for name, _, request, _ in missing:
+    for name, _, request, _ in missing_permissions():
         request()  # thêm app vào danh sách trong System Settings và hiện hộp thoại (lần đầu)
-    missing = missing_permissions()
+    missing = [m[0] for m in missing_permissions()]
     if missing:
-        log(tr("Requesting permission: %s.\n%s\nThe app continues automatically once access is granted.")
-            % (", ".join(m[0] for m in missing), tr(PERMISSION_HELP)))
-        try:
-            subprocess.Popen(["open", SETTINGS_URL + missing[0][3]],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
-            pass
-    return [m[0] for m in missing]
+        show_missing(missing, log)
+    return missing
 
 
 class MacBackend:
@@ -282,22 +336,36 @@ class MacBackend:
             return event
 
     def _create_tap(self, mask, stop):
-        """Tạo event tap; thiếu quyền thì tự xin quyền rồi chờ đến khi được cấp."""
-        asked = False
+        """Tạo event tap; thiếu quyền thì tự xin quyền rồi chờ đến khi được cấp.
+
+        Khi người dùng đã bật đủ quyền mà tiến trình này vẫn chưa nhận (macOS chỉ áp dụng cho
+        tiến trình mới), ném NeedsRestart để giao diện chạy lại phần lõi. Bật xong một quyền
+        mà vẫn còn thiếu quyền khác thì mở tiếp trang của quyền đó."""
+        asked = None  # danh sách quyền còn thiếu đã báo gần nhất
+        next_probe = 0.0
         while not stop.is_set():
-            if not missing_permissions():
+            tap = None
+            if asked is None or not missing_permissions():
                 tap = Q.CGEventTapCreate(Q.kCGSessionEventTap, Q.kCGHeadInsertEventTap,
                                          Q.kCGEventTapOptionDefault, mask, self._on_event, None)
-                if tap is not None:
-                    if asked:
-                        self._session.log(tr("Permission granted, starting."))
-                    return tap
-            if not asked:
-                asked = True
-                if not request_permissions(self._session.log):
-                    # Quyền đã báo là có nhưng vẫn không tạo được tap: thường do macOS
-                    # chỉ áp dụng Input Monitoring sau khi mở lại app.
-                    self._session.log(tr("Permission granted but macOS has not applied it yet. If nothing happens, quit and reopen the app (or Terminal)."))
+            if tap is not None and not missing_permissions():
+                if asked is not None:
+                    self._session.log(tr("Permission granted, starting."))
+                return tap
+            if tap is not None:  # nghe được nhưng chưa được bơm sự kiện: chưa dùng được
+                Q.CFMachPortInvalidate(tap)
+            if asked is None:
+                asked = request_permissions(self._session.log) or ["Input Monitoring"]
+                next_probe = time.monotonic() + PROBE_EVERY
+            elif time.monotonic() >= next_probe:
+                next_probe = time.monotonic() + PROBE_EVERY
+                ok, missing = probe()
+                if ok:
+                    self._session.log(tr("Permission granted, starting."))
+                    raise NeedsRestart()
+                if missing and missing != asked:
+                    asked = missing
+                    show_missing(missing, self._session.log)
             stop.wait(PERMISSION_POLL)
         return None
 
