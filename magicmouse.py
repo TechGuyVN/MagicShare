@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""MagicMouse - dùng chung một con chuột cho máy Windows và máy Mac qua mạng LAN.
+
+  Máy A:  python magicmouse.py server --side right --password bimat
+  Máy B:  python magicmouse.py client 192.168.1.10 --side left --password bimat
+
+--side là vị trí của MÁY KIA so với máy này (left = bên trái, right = bên phải).
+"""
+import argparse
+import json
+import os
+import sys
+import threading
+import time
+
+from mm.core import Session
+from mm.net import Link
+
+DEFAULTS = {"mode": None, "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
+            "clipboard": True}
+
+
+def log(msg):
+    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+
+
+def load_settings():
+    here = os.path.dirname(os.path.abspath(__file__))
+    p = argparse.ArgumentParser(description="Dùng chung chuột giữa Windows và macOS.")
+    p.add_argument("mode", nargs="?", choices=["server", "client"], help="server: chờ kết nối; client: kết nối tới server")
+    p.add_argument("host", nargs="?", help="client: IP của máy server (bỏ trống = tự dò tìm trong LAN). server: IP để lắng nghe (mặc định mọi IP)")
+    p.add_argument("--side", choices=["left", "right"], help="máy kia nằm bên nào của máy này")
+    p.add_argument("--port", type=int, help="cổng TCP (mặc định 24900)")
+    p.add_argument("--password", help="mật khẩu chung của 2 máy")
+    p.add_argument("--speed", help="hệ số tốc độ con trỏ khi máy này bị điều khiển (số, hoặc 'auto')")
+    p.add_argument("--no-clipboard", dest="clipboard", action="store_const", const=False,
+                   help="không đồng bộ clipboard giữa 2 máy")
+    p.add_argument("--config", default=os.path.join(here, "config.json"), help="file cấu hình JSON")
+    a = p.parse_args()
+
+    cfg = dict(DEFAULTS)
+    if os.path.exists(a.config):
+        with open(a.config, encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    for k in DEFAULTS:
+        v = getattr(a, k, None)
+        if v is not None:
+            cfg[k] = v
+
+    if cfg["mode"] not in ("server", "client"):
+        p.error("cần chọn chế độ: server hoặc client")
+    if cfg["side"] not in ("left", "right"):
+        p.error("cần --side left hoặc --side right (máy kia nằm bên nào)")
+    if cfg["speed"] != "auto":
+        try:
+            cfg["speed"] = float(cfg["speed"])
+        except (TypeError, ValueError):
+            p.error("--speed phải là số hoặc 'auto'")
+    return cfg
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    cfg = load_settings()
+
+    if sys.platform == "win32":
+        from mm.win import WinBackend as Backend
+    elif sys.platform == "darwin":
+        try:
+            from mm.mac import MacBackend as Backend
+        except ImportError:
+            sys.exit("Thiếu thư viện. Hãy chạy: pip3 install pyobjc-framework-Quartz")
+    else:
+        sys.exit("Chỉ hỗ trợ Windows và macOS.")
+
+    backend = Backend()
+    session = Session(backend, cfg["side"], cfg["speed"], is_server=cfg["mode"] == "server", log=log)
+    link = Link(session, cfg["mode"], cfg["host"], int(cfg["port"]), cfg["password"], log=log)
+    stop = threading.Event()
+
+    if not cfg["password"]:
+        log("CẢNH BÁO: chưa đặt mật khẩu, bất kỳ ai trong mạng cũng có thể điều khiển chuột máy này.")
+    log("MagicMouse (%s) - máy kia ở bên %s. Nhấn Ctrl+C để thoát."
+        % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải"))
+    session.clipboard = bool(cfg["clipboard"])
+    if session.clipboard:
+        threading.Thread(target=session.clipboard_loop, args=(stop,), daemon=True, name="mm-clip").start()
+    link.start()
+    try:
+        backend.run(session, stop)
+    except KeyboardInterrupt:
+        pass
+    except (OSError, PermissionError) as e:
+        sys.exit(str(e))
+    finally:
+        stop.set()
+        link.close()
+        session.on_disconnected()
+    log("Đã thoát.")
+
+
+if __name__ == "__main__":
+    main()

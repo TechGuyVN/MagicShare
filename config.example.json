@@ -1,0 +1,9 @@
+{
+  "mode": "server",
+  "host": null,
+  "port": 24900,
+  "side": "right",
+  "password": "doi-mat-khau-nay",
+  "speed": 1.0,
+  "clipboard": true
+}

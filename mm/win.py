@@ -1,0 +1,246 @@
+"""Backend Windows: hook chuột mức thấp (WH_MOUSE_LL) + SendInput. Chỉ dùng thư viện chuẩn."""
+import ctypes
+import time
+from ctypes import wintypes
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+LRESULT = ctypes.c_ssize_t
+ULONG_PTR = ctypes.c_size_t
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+MAGIC = 0x4D4D5345  # đánh dấu sự kiện do chính app này bơm vào
+
+
+class MSLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [("pt", wintypes.POINT), ("mouseData", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
+
+
+user32.SetWindowsHookExW.argtypes = (ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD)
+user32.SetWindowsHookExW.restype = wintypes.HHOOK
+user32.CallNextHookEx.argtypes = (wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+user32.CallNextHookEx.restype = LRESULT
+user32.UnhookWindowsHookEx.argtypes = (wintypes.HHOOK,)
+user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+user32.SendInput.restype = wintypes.UINT
+user32.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
+user32.PeekMessageW.argtypes = (ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT,
+                                wintypes.UINT, wintypes.UINT)
+user32.MsgWaitForMultipleObjects.argtypes = (wintypes.DWORD, ctypes.c_void_p, wintypes.BOOL,
+                                             wintypes.DWORD, wintypes.DWORD)
+user32.MsgWaitForMultipleObjects.restype = wintypes.DWORD
+kernel32.GetModuleHandleW.argtypes = (wintypes.LPCWSTR,)
+kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+
+user32.OpenClipboard.argtypes = (wintypes.HWND,)
+user32.GetClipboardData.argtypes = (wintypes.UINT,)
+user32.GetClipboardData.restype = wintypes.HANDLE
+user32.SetClipboardData.argtypes = (wintypes.UINT, wintypes.HANDLE)
+user32.SetClipboardData.restype = wintypes.HANDLE
+user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
+user32.RegisterClipboardFormatW.argtypes = (wintypes.LPCWSTR,)
+user32.RegisterClipboardFormatW.restype = wintypes.UINT
+user32.IsClipboardFormatAvailable.argtypes = (wintypes.UINT,)
+user32.CreateWindowExW.argtypes = (wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                   ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                   wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID)
+user32.CreateWindowExW.restype = wintypes.HWND
+user32.DestroyWindow.argtypes = (wintypes.HWND,)
+kernel32.GlobalAlloc.argtypes = (wintypes.UINT, ctypes.c_size_t)
+kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+kernel32.GlobalLock.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalLock.restype = wintypes.LPVOID
+kernel32.GlobalUnlock.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalFree.argtypes = (wintypes.HGLOBAL,)
+CF_UNICODETEXT = 13
+
+WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x0200, 0x020A, 0x020E
+WM_XBUTTONDOWN, WM_XBUTTONUP = 0x020B, 0x020C
+BUTTON_MSGS = {0x0201: ("left", True), 0x0202: ("left", False),
+               0x0204: ("right", True), 0x0205: ("right", False),
+               0x0207: ("middle", True), 0x0208: ("middle", False)}
+# tên nút -> (cờ nhấn, cờ nhả, mouseData)
+BUTTON_FLAGS = {"left": (0x0002, 0x0004, 0), "right": (0x0008, 0x0010, 0),
+                "middle": (0x0020, 0x0040, 0), "x1": (0x0080, 0x0100, 1), "x2": (0x0080, 0x0100, 2)}
+MOVE_ABS = 0x0001 | 0x8000 | 0x4000  # MOVE | ABSOLUTE | VIRTUALDESK
+WHEEL, HWHEEL = 0x0800, 0x1000
+
+
+def _enable_dpi_awareness():
+    """Bắt buộc: nếu không, Windows trả toạ độ đã bị co giãn theo tỉ lệ hiển thị (125%, 150%...)."""
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+    except (OSError, AttributeError):
+        user32.SetProcessDPIAware()
+
+
+class WinBackend:
+    def __init__(self):
+        _enable_dpi_awareness()
+        self._session = None
+        self._hook = None
+        self._proc = HOOKPROC(self._on_hook)  # phải giữ tham chiếu
+        self._bounds = None
+        self._bounds_at = 0.0
+        self._wheel = [0.0, 0.0]
+
+    def bounds(self):
+        """(trái, trên, phải, dưới) của toàn bộ desktop ảo, tính bằng pixel thật."""
+        now = time.monotonic()
+        if self._bounds is None or now - self._bounds_at > 2.0:
+            gm = user32.GetSystemMetrics
+            x, y, w, h = gm(76), gm(77), gm(78), gm(79)
+            self._bounds, self._bounds_at = (x, y, x + w, y + h), now
+        return self._bounds
+
+    def any_button_down(self):
+        return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 5, 6))
+
+    # -------------------------------------------------------------- clipboard
+    def clipboard_seq(self):
+        return user32.GetClipboardSequenceNumber()
+
+    def _open_clipboard(self, hwnd):
+        for _ in range(10):  # app khác có thể đang giữ clipboard, thử lại vài lần
+            if user32.OpenClipboard(hwnd):
+                return True
+            time.sleep(0.03)
+        return False
+
+    def get_clipboard(self):
+        """Trả về chữ trong clipboard (xuống dòng kiểu \\n), hoặc None nếu không phải chữ."""
+        # Trình quản lý mật khẩu đánh dấu dữ liệu nhạy cảm bằng định dạng này: không đồng bộ.
+        secret = user32.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
+        if not self._open_clipboard(None):
+            return None
+        try:
+            if secret and user32.IsClipboardFormatAvailable(secret):
+                return None
+            h = user32.GetClipboardData(CF_UNICODETEXT)
+            if not h:
+                return None
+            p = kernel32.GlobalLock(h)
+            if not p:
+                return None
+            try:
+                return ctypes.wstring_at(p).replace("\r\n", "\n")
+            finally:
+                kernel32.GlobalUnlock(h)
+        finally:
+            user32.CloseClipboard()
+
+    def set_clipboard(self, text):
+        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le", "replace") + b"\0\0"
+        # Cần một cửa sổ làm chủ clipboard, nếu không SetClipboardData có thể thất bại.
+        hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+        try:
+            if not self._open_clipboard(hwnd):
+                raise OSError("clipboard đang bị app khác chiếm")
+            try:
+                user32.EmptyClipboard()
+                h = kernel32.GlobalAlloc(0x0002, len(data))
+                p = kernel32.GlobalLock(h) if h else None
+                if not p:
+                    raise OSError("không cấp phát được bộ nhớ cho clipboard")
+                ctypes.memmove(p, data, len(data))
+                kernel32.GlobalUnlock(h)
+                if not user32.SetClipboardData(CF_UNICODETEXT, h):
+                    kernel32.GlobalFree(h)
+                    raise OSError("SetClipboardData thất bại (mã lỗi %d)" % ctypes.get_last_error())
+            finally:
+                user32.CloseClipboard()
+        finally:
+            if hwnd:
+                user32.DestroyWindow(hwnd)
+
+    # ------------------------------------------------------------- giữ chuột
+    def grab(self):
+        # Không cần làm gì: hook nuốt mọi sự kiện di chuyển nên con trỏ tự đứng yên.
+        pass
+
+    def ungrab(self, pos):
+        if pos:
+            user32.SetCursorPos(int(pos[0]), int(pos[1]))
+
+    # ------------------------------------------------------------ bơm sự kiện
+    def _send(self, dx, dy, data, flags):
+        inp = INPUT(0, MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, MAGIC))
+        user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+    def move_to(self, x, y):
+        l, t, r, b = self.bounds()
+        w, h = r - l, b - t
+        nx = -(-(x - l) * 65536 // w)  # làm tròn lên để rơi đúng pixel
+        ny = -(-(y - t) * 65536 // h)
+        self._send(nx, ny, 0, MOVE_ABS)
+
+    def button(self, name, down):
+        f = BUTTON_FLAGS.get(name)
+        if f:
+            self._send(0, 0, f[2], f[0] if down else f[1])
+
+    def scroll(self, dx, dy):
+        for i, (v, flag) in enumerate(((dy, WHEEL), (dx, HWHEEL))):
+            self._wheel[i] += v * 120.0
+            n = int(self._wheel[i])
+            if n:
+                self._wheel[i] -= n
+                self._send(0, 0, n, flag)
+
+    # ------------------------------------------------------------------ hook
+    def _on_hook(self, code, wparam, lparam):
+        if code == 0:
+            d = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+            if not d.flags & 1:  # bỏ qua sự kiện được bơm vào (của app này hoặc app khác)
+                try:
+                    if self._dispatch(wparam, d):
+                        return 1
+                except Exception as e:  # không bao giờ để lỗi làm treo chuột
+                    self._session.log("Lỗi hook: %r" % (e,))
+        return user32.CallNextHookEx(None, code, wparam, lparam)
+
+    def _dispatch(self, msg, d):
+        s = self._session
+        if msg == WM_MOUSEMOVE:
+            # d.pt là vị trí con trỏ SẼ tới; trừ vị trí hiện tại ra độ dịch chuyển.
+            cur = wintypes.POINT()
+            user32.GetCursorPos(ctypes.byref(cur))
+            return s.on_local_move(d.pt.x, d.pt.y, d.pt.x - cur.x, d.pt.y - cur.y)
+        if msg in BUTTON_MSGS:
+            name, down = BUTTON_MSGS[msg]
+            return s.on_local_button(name, down)
+        if msg in (WM_XBUTTONDOWN, WM_XBUTTONUP):
+            name = "x1" if (d.mouseData >> 16) == 1 else "x2"
+            return s.on_local_button(name, msg == WM_XBUTTONDOWN)
+        if msg in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL):
+            n = ctypes.c_short(d.mouseData >> 16).value / 120.0
+            return s.on_local_scroll(0.0, n) if msg == WM_MOUSEWHEEL else s.on_local_scroll(n, 0.0)
+        return False
+
+    def run(self, session, stop):
+        self._session = session
+        self._hook = user32.SetWindowsHookExW(14, self._proc, kernel32.GetModuleHandleW(None), 0)
+        if not self._hook:
+            raise OSError("Không cài được hook chuột (mã lỗi %d)" % ctypes.get_last_error())
+        msg = wintypes.MSG()
+        try:
+            while not stop.is_set():
+                # Thức dậy mỗi 200ms để Ctrl+C có tác dụng.
+                user32.MsgWaitForMultipleObjects(0, None, False, 200, 0x04FF)
+                while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+                    user32.TranslateMessage(ctypes.byref(msg))
+                    user32.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            user32.UnhookWindowsHookEx(self._hook)
+            self._hook = None
