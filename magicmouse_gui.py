@@ -23,7 +23,7 @@ IS_MAC = sys.platform == "darwin"
 MAX_LOG_LINES = 500
 
 DEFAULTS = {
-    "mode": "client" if IS_MAC else "server",
+    "mode": "auto",
     "host": None,
     "port": 24900,
     "side": "left" if IS_MAC else "right",
@@ -89,7 +89,7 @@ class App:
         main.pack(fill="both", expand=True)
         main.columnconfigure(1, weight=1)
 
-        self.mode = tk.StringVar(value=cfg["mode"] if cfg["mode"] in ("server", "client") else DEFAULTS["mode"])
+        self.mode = tk.StringVar(value=cfg["mode"] if cfg["mode"] in ("auto", "server", "client") else DEFAULTS["mode"])
         self.host = tk.StringVar(value=cfg["host"] or "")
         self.side = tk.StringVar(value=cfg["side"] if cfg["side"] in ("left", "right") else DEFAULTS["side"])
         self.password = tk.StringVar(value=cfg["password"] or "")
@@ -109,18 +109,20 @@ class App:
         ttk.Label(main, text="Vai trò").grid(row=r, column=0, sticky="w", **pad)
         f = ttk.Frame(main)
         f.grid(row=r, column=1, sticky="w", **pad)
+        ttk.Radiobutton(f, text="Tự động (máy mở trước làm server, máy mở sau làm client)",
+                        variable=self.mode, value="auto", command=self.sync_widgets).pack(anchor="w")
         ttk.Radiobutton(f, text="Server (chờ máy kia kết nối)", variable=self.mode, value="server",
                         command=self.sync_widgets).pack(anchor="w")
         ttk.Radiobutton(f, text="Client (kết nối tới server)", variable=self.mode, value="client",
                         command=self.sync_widgets).pack(anchor="w")
 
         r += 1
-        ttk.Label(main, text="IP máy server").grid(row=r, column=0, sticky="w", **pad)
+        ttk.Label(main, text="IP máy kia").grid(row=r, column=0, sticky="w", **pad)
         f = ttk.Frame(main)
         f.grid(row=r, column=1, sticky="ew", **pad)
         self.host_entry = ttk.Entry(f, textvariable=self.host, width=18)
         self.host_entry.pack(side="left")
-        ttk.Label(f, text="  để trống = tự dò tìm trong mạng LAN").pack(side="left")
+        ttk.Label(f, text="  không bắt buộc; để trống = tự dò tìm").pack(side="left")
 
         r += 1
         ttk.Label(main, text="Máy kia nằm bên").grid(row=r, column=0, sticky="w", **pad)
@@ -214,7 +216,7 @@ class App:
                 return None, "Tốc độ phải là số dương hoặc 'auto'."
         return {
             "mode": self.mode.get(),
-            "host": self.host.get().strip() or None,
+            "host": (self.host.get().strip() or None) if self.mode.get() != "server" else None,
             "port": port,
             "side": self.side.get(),
             "password": self.password.get(),

@@ -22,13 +22,12 @@ Nhấp đôi file khởi động trên mỗi máy:
 - **Windows:** `start-windows.bat`
 - **macOS:** `start-mac.command` (lần đầu tự cài thư viện, cần mạng). Nếu file không chạy được, mở Terminal trong thư mục này và gõ `chmod +x start-mac.command`. Sau đó cấp quyền cho Terminal tại *System Settings > Privacy & Security > Accessibility* và *Input Monitoring*.
 
-Trong cửa sổ MagicMouse:
+Trong cửa sổ MagicMouse, nhập cùng một **Mật khẩu chung** trên cả hai máy rồi bấm **Bắt đầu**. Không cần chọn vai trò:
 
-1. Chọn **Vai trò**: một máy là Server, máy kia là Client. Máy nào làm server cũng được.
-2. Trên máy Client, nhập **IP máy server** (IP hiện ở dòng đầu cửa sổ của máy server), hoặc để trống để tự dò tìm trong mạng LAN.
-3. Chọn **Máy kia nằm bên** Trái hay Phải. Hai máy phải chọn ngược nhau.
-4. Nhập cùng một **Mật khẩu chung** trên cả hai máy.
-5. Bật/tắt **Bàn phím**, **Clipboard** tuỳ ý, rồi bấm **Bắt đầu**.
+- **Vai trò tự động (mặc định):** máy mở trước làm server, máy mở sau tự tìm thấy nó trong mạng LAN và làm client. Nếu hai máy mở cùng lúc và cùng thành server, sau vài giây một máy tự nhường.
+- **IP máy kia:** không bắt buộc. Chỉ cần nhập (trên một trong hai máy) nếu mạng chặn dò tìm tự động và hai máy không tìm thấy nhau. IP của mỗi máy hiện ở dòng đầu cửa sổ.
+- **Máy kia nằm bên:** mặc định Mac nằm bên phải Windows. Nếu thực tế ngược lại, đổi trên cả hai máy; nếu hai máy lỡ đặt cùng một bên, máy client tự lấy bên ngược lại.
+- Vẫn có thể ép vai trò Server hoặc Client nếu muốn.
 
 Chấm tròn cạnh nút cho biết trạng thái: xám = đã dừng, vàng = đang chạy nhưng chưa kết nối, xanh = đã kết nối, đỏ = dừng do lỗi. Bật/tắt tính năng khi đang chạy sẽ tự khởi động lại kết nối để áp dụng. Thiết lập được lưu vào `config.json`; tick **Tự bắt đầu khi mở app** để lần sau mở lên là chạy luôn.
 
@@ -37,10 +36,11 @@ Chấm tròn cạnh nút cho biết trạng thái: xám = đã dừng, vàng = �
 Cần Python 3.8 trở lên. Windows không cần thư viện ngoài; macOS cần `pip3 install -r requirements.txt`.
 
 ```
-# Máy server (ví dụ Windows, Mac nằm bên phải)
-python magicmouse.py server --side right --password bimat
+# Cả hai máy, vai trò tự động (máy chạy trước làm server)
+python magicmouse.py --password bimat
 
-# Máy client (ví dụ Mac, Windows nằm bên trái; bỏ IP để tự dò tìm)
+# Hoặc ép vai trò và chỉ rõ IP, vị trí
+python magicmouse.py server --side right --password bimat
 python3 magicmouse.py client 192.168.1.10 --side left --password bimat
 ```
 
@@ -67,10 +67,10 @@ Giao diện tự lưu thiết lập vào `config.json`. Khi chạy bằng dòng 
 
 | Khoá | Ý nghĩa | Mặc định |
 |---|---|---|
-| `mode` | `server` hoặc `client` | bắt buộc |
-| `host` | client: IP của server. server: IP để lắng nghe | server: mọi IP |
+| `mode` | `auto`, `server` hoặc `client` | `auto` |
+| `host` | IP của máy kia (không bắt buộc). Riêng `server`: IP để lắng nghe | tự dò tìm |
 | `port` | cổng TCP | `24900` |
-| `side` | máy kia nằm bên `left` hay `right` | bắt buộc |
+| `side` | máy kia nằm bên `left` hay `right` | Windows: `right`, Mac: `left` |
 | `password` | mật khẩu chung | rỗng (không an toàn) |
 | `keyboard` | chia sẻ bàn phím (phím ăn ở máy đang có chuột) | `true` |
 | `ctrl_is_cmd` | chỉ có tác dụng trên Mac: Ctrl của Windows = Command của Mac | `true` |

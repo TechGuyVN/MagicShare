@@ -20,7 +20,7 @@ from mm.core import Session
 from mm.net import Link
 from mm.paths import data_dir
 
-DEFAULTS = {"mode": None, "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
+DEFAULTS = {"mode": "auto", "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
             "clipboard": True, "keyboard": True, "ctrl_is_cmd": True}
 
 
@@ -69,8 +69,9 @@ def _log_thread_crash(args):
 
 def load_settings():
     p = argparse.ArgumentParser(description="Dùng chung chuột giữa Windows và macOS.")
-    p.add_argument("mode", nargs="?", choices=["server", "client"], help="server: chờ kết nối; client: kết nối tới server")
-    p.add_argument("host", nargs="?", help="client: IP của máy server (bỏ trống = tự dò tìm trong LAN). server: IP để lắng nghe (mặc định mọi IP)")
+    p.add_argument("mode", nargs="?", choices=["auto", "server", "client"],
+                   help="auto (mặc định): máy mở trước làm server, máy mở sau làm client")
+    p.add_argument("host", nargs="?", help="IP của máy kia (bỏ trống = tự dò tìm trong LAN). Riêng chế độ server: IP để lắng nghe")
     p.add_argument("--side", choices=["left", "right"], help="máy kia nằm bên nào của máy này")
     p.add_argument("--port", type=int, help="cổng TCP (mặc định 24900)")
     p.add_argument("--password", help="mật khẩu chung của 2 máy")
@@ -94,10 +95,10 @@ def load_settings():
         if v is not None:
             cfg[k] = v
 
-    if cfg["mode"] not in ("server", "client"):
-        p.error("cần chọn chế độ: server hoặc client")
+    if cfg["mode"] not in ("auto", "server", "client"):
+        p.error("chế độ phải là auto, server hoặc client")
     if cfg["side"] not in ("left", "right"):
-        p.error("cần --side left hoặc --side right (máy kia nằm bên nào)")
+        cfg["side"] = "left" if sys.platform == "darwin" else "right"  # mặc định: Mac nằm bên phải Windows
     if cfg["speed"] != "auto":
         try:
             cfg["speed"] = float(cfg["speed"])

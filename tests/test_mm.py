@@ -262,12 +262,58 @@ class KeyboardTest(unittest.TestCase):
         self.assertEqual(mac_tables(False)[0]["ctrl_l"], 59)
 
 
+class AutoRoleTest(unittest.TestCase):
+    def make(self, port, host=None, side="right", size=(1920, 1080)):
+        logs = []
+        sess = Session(FakeBackend(*size), side, log=logs.append)
+        link = Link(sess, "auto", host, port, "bimat", log=logs.append)
+        self.addCleanup(link.close)
+        return sess, link, logs
+
+    def test_first_becomes_server_second_becomes_client(self):
+        port = free_port()
+        a, la, alog = self.make(port)
+        la.start()
+        self.assertTrue(wait_for(lambda: any("làm server" in x for x in alog), 6), alog)
+        b, lb, blog = self.make(port, host="127.0.0.1", side="left", size=(1440, 900))
+        lb.start()
+        self.assertTrue(wait_for(lambda: a.connected and b.connected, 8), (alog, blog))
+        self.assertTrue(any("làm client" in x for x in blog), blog)
+        self.assertEqual((a.is_server, b.is_server), (True, False))
+        # Chuột vẫn qua lại bình thường với vai trò tự chọn.
+        a.on_local_move(1920, 540, 1, 0)
+        self.assertTrue(wait_for(lambda: b.state == CONTROLLED))
+
+    def test_same_side_on_both_machines_is_fixed_by_the_client(self):
+        port = free_port()
+        a, la, alog = self.make(port, side="right")
+        la.start()
+        self.assertTrue(wait_for(lambda: any("làm server" in x for x in alog), 6), alog)
+        b, lb, blog = self.make(port, host="127.0.0.1", side="right")
+        lb.start()
+        self.assertTrue(wait_for(lambda: a.connected and b.connected, 8), (alog, blog))
+        self.assertEqual((a.side, b.side), ("right", "left"))
+
+    def test_port_already_in_use_is_reported_not_fatal(self):
+        port = free_port()
+        busy = socket.socket()
+        busy.bind(("0.0.0.0", port))
+        busy.listen(1)
+        self.addCleanup(busy.close)
+        logs = []
+        sess = Session(FakeBackend(1920, 1080), "right", log=logs.append)
+        link = Link(sess, "server", None, port, "x", log=logs.append)
+        self.addCleanup(link.close)
+        link.start()
+        self.assertTrue(wait_for(lambda: any("Không mở được cổng" in x for x in logs), 4), logs)
+
+
 class EntryPointTest(unittest.TestCase):
     def test_every_source_file_compiles(self):
         import glob
         import py_compile
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for path in [os.path.join(root, "magicmouse.py")] + glob.glob(os.path.join(root, "mm", "*.py")):
+        for path in glob.glob(os.path.join(root, "*.py")) + glob.glob(os.path.join(root, "mm", "*.py")):
             py_compile.compile(path, doraise=True)
 
     def test_entry_point_imports(self):

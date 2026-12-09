@@ -16,12 +16,24 @@ NAME = "MagicMouse"
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     try:
         import PyInstaller.__main__ as pyinstaller
     except ImportError:
         sys.exit("Thiếu PyInstaller. Hãy chạy: python -m pip install pyinstaller")
 
     os.chdir(HERE)
+    old_exe = os.path.join(HERE, "dist", NAME + ".exe")
+    if os.path.exists(old_exe):
+        try:
+            os.remove(old_exe)
+        except OSError:
+            sys.exit("Không ghi đè được %s vì MagicMouse đang chạy. "
+                     "Hãy đóng cửa sổ MagicMouse rồi build lại." % old_exe)
     for stale in ("build", "dist"):
         shutil.rmtree(os.path.join(HERE, stale), ignore_errors=True)
 

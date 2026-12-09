@@ -1,5 +1,5 @@
 {
-  "mode": "server",
+  "mode": "auto",
   "host": null,
   "port": 24900,
   "side": "right",
