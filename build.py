@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Đóng gói MagicMouse thành một app tự chạy, không cần cài Python trên máy dùng.
+"""Đóng gói MagicShare thành một app tự chạy, không cần cài Python trên máy dùng.
 
-  Windows -> dist/MagicMouse.exe
-  macOS   -> dist/MagicMouse.app
+  Windows -> dist/MagicShare.exe
+  macOS   -> dist/MagicShare.app
 
 Phải build trên đúng hệ điều hành đích. Cách dễ nhất: nhấp đôi build-windows.bat hoặc
 build-mac.command (chúng tự cài PyInstaller rồi gọi file này).
@@ -12,7 +12,7 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAME = "MagicMouse"
+NAME = "MagicShare"
 
 
 def main():
@@ -32,8 +32,8 @@ def main():
         try:
             os.remove(old_exe)
         except OSError:
-            sys.exit("Không ghi đè được %s vì MagicMouse đang chạy. "
-                     "Hãy đóng cửa sổ MagicMouse rồi build lại." % old_exe)
+            sys.exit("Không ghi đè được %s vì MagicShare đang chạy. "
+                     "Hãy đóng cửa sổ MagicShare rồi build lại." % old_exe)
     for stale in ("build", "dist"):
         shutil.rmtree(os.path.join(HERE, stale), ignore_errors=True)
 
@@ -45,7 +45,7 @@ def main():
         product = os.path.join(HERE, "dist", NAME + ".exe")
     elif sys.platform == "darwin":
         # Một gói .app (bên trong là thư mục; PyInstaller không khuyên dùng onefile cho .app).
-        args += ["--osx-bundle-identifier", "vn.magicshare.magicmouse",
+        args += ["--osx-bundle-identifier", "vn.magicshare.app",
                  "--hidden-import", "mm.mac", "--hidden-import", "Quartz", "--hidden-import", "AppKit",
                  "--exclude-module", "mm.win"]
         product = os.path.join(HERE, "dist", NAME + ".app")
@@ -58,7 +58,7 @@ def main():
         sys.exit("Build thất bại: không thấy %s" % product)
     print("\nXONG: %s" % product)
     if sys.platform == "darwin":
-        print("Lần đầu chạy, cấp quyền cho MagicMouse tại System Settings > Privacy & Security >\n"
+        print("Lần đầu chạy, cấp quyền cho MagicShare tại System Settings > Privacy & Security >\n"
               "Accessibility và Input Monitoring. Mỗi lần build lại phải cấp quyền lại.")
 
 

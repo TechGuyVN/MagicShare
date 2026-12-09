@@ -4,7 +4,7 @@ import sys
 
 
 def is_frozen():
-    """True khi đang chạy từ bản đóng gói (MagicMouse.exe / MagicMouse.app)."""
+    """True khi đang chạy từ bản đóng gói (MagicShare.exe / MagicShare.app)."""
     return bool(getattr(sys, "frozen", False))
 
 
@@ -18,6 +18,12 @@ def data_dir():
         base = os.path.expanduser("~/Library/Application Support")
     else:
         base = os.path.expanduser("~/.config")
-    path = os.path.join(base, "MagicMouse")
+    path = os.path.join(base, "MagicShare")
+    old = os.path.join(base, "MagicMouse")  # tên cũ của app: chuyển thiết lập sang chỗ mới
+    if not os.path.exists(path) and os.path.isdir(old):
+        try:
+            os.rename(old, path)
+        except OSError:
+            pass
     os.makedirs(path, exist_ok=True)
     return path

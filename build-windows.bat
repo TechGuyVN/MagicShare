@@ -1,5 +1,5 @@
 @echo off
-rem === Build MagicMouse.exe (khong can cai Python tren may dung). Nhap doi chuot de build. ===
+rem === Build MagicShare.exe (khong can cai Python tren may dung). Nhap doi chuot de build. ===
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -18,8 +18,8 @@ echo Khong tim thay uv hoac Python. Hay cai Python 3 tu https://www.python.org/d
 
 :done
 echo.
-if exist dist\MagicMouse.exe (
-    echo Da tao: %~dp0dist\MagicMouse.exe
-    explorer /select,"%~dp0dist\MagicMouse.exe"
+if exist dist\MagicShare.exe (
+    echo Da tao: %~dp0dist\MagicShare.exe
+    explorer /select,"%~dp0dist\MagicShare.exe"
 )
 pause

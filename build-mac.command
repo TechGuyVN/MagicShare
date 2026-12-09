@@ -1,5 +1,5 @@
 #!/bin/bash
-# === Build MagicMouse.app (không cần cài Python trên máy dùng). Nhấp đôi để build. ===
+# === Build MagicShare.app (không cần cài Python trên máy dùng). Nhấp đôi để build. ===
 
 cd "$(dirname "$0")" || exit 1
 

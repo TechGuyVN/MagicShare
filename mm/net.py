@@ -144,7 +144,7 @@ class Link:
                 return self._listen()
             except OSError as e:
                 if not warned:
-                    self.log("Không mở được cổng %d (%s). Có MagicMouse khác đang chạy? "
+                    self.log("Không mở được cổng %d (%s). Có MagicShare khác đang chạy? "
                              "Sẽ thử lại liên tục ..." % (self.port, e))
                     warned = True
                 self.stop.wait(3)
@@ -318,7 +318,7 @@ class Link:
                 "kbd": bool(self.session.keyboard), "side": self.session.side})
         hello = c.recv()
         if hello.get("t") != "hello" or hello.get("v") != PROTO:
-            raise ConnectionError("máy kia không dùng cùng phiên bản MagicMouse")
+            raise ConnectionError("máy kia không dùng cùng phiên bản MagicShare")
         peer_nonce = str(hello.get("nonce", ""))
         me, peer = ("server", "client") if role == "server" else ("client", "server")
         mine = {"t": "auth", "mac": self._mac(me, nonce, peer_nonce)}

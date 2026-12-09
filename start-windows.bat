@@ -1,5 +1,5 @@
 @echo off
-rem === MagicMouse - mo giao dien tren Windows. Nhap doi chuot de chay. ===
+rem === MagicShare - mo giao dien tren Windows. Nhap doi chuot de chay. ===
 rem Moi thiet lap (vai tro, mat khau, tinh nang...) chinh trong cua so giao dien.
 chcp 65001 >nul
 cd /d "%~dp0"

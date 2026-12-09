@@ -1,5 +1,5 @@
 #!/bin/bash
-# === MagicMouse - mở giao diện trên macOS. Nhấp đôi để chạy. ===
+# === MagicShare - mở giao diện trên macOS. Nhấp đôi để chạy. ===
 # Mọi thiết lập (vai trò, mật khẩu, tính năng...) chỉnh trong cửa sổ giao diện.
 # Giữ cửa sổ Terminal này mở trong lúc dùng; đóng nó là app tắt.
 
@@ -24,5 +24,5 @@ if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import Quartz, AppKit" >/
         || fail "Cài đặt thất bại. Kiểm tra kết nối mạng rồi chạy lại."
 fi
 
-echo "MagicMouse đang chạy. Đóng cửa sổ giao diện để thoát."
+echo "MagicShare đang chạy. Đóng cửa sổ giao diện để thoát."
 .venv/bin/python magicmouse_gui.py || fail "Giao diện thoát do lỗi (xem thông báo phía trên)."

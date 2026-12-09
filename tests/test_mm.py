@@ -324,9 +324,9 @@ class EntryPointTest(unittest.TestCase):
 class ClipboardTest(unittest.TestCase):
     def test_seal_roundtrip_and_tamper(self):
         key = b"k" * 32
-        text = "Xin chào\nMagicMouse 🖱 " * 500
+        text = "Xin chào\nMagicShare 🖱 " * 500
         boxed = seal(key, text)
-        self.assertNotIn("MagicMouse", boxed)
+        self.assertNotIn("MagicShare", boxed)
         self.assertEqual(unseal(key, boxed), text)
         self.assertNotEqual(seal(key, text), boxed)  # mỗi lần mã hoá ra kết quả khác
         with self.assertRaises(ValueError):

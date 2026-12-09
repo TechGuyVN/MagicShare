@@ -1,4 +1,4 @@
-"""Điểm vào của bản đóng gói (MagicMouse.exe / MagicMouse.app).
+"""Điểm vào của bản đóng gói (MagicShare.exe / MagicShare.app).
 
 Một file chạy đóng hai vai: mở bình thường là giao diện; giao diện tự gọi lại chính nó
 với --engine để chạy phần lõi (hook chuột/bàn phím, mạng) trong một tiến trình con.

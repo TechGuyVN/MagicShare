@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Giao diện cho MagicMouse: chọn thiết lập, bật/tắt tính năng, bấm Bắt đầu.
+"""Giao diện cho MagicShare: chọn thiết lập, bật/tắt tính năng, bấm Bắt đầu.
 
 Giao diện không tự đụng vào chuột/bàn phím. Nó lưu thiết lập vào config.json rồi chạy
 magicmouse.py như một tiến trình con và hiển thị log của tiến trình đó.
@@ -82,7 +82,7 @@ class App:
         self.restart_job = None
         cfg = load_config()
 
-        root.title("MagicMouse")
+        root.title("MagicShare")
         root.minsize(520, 560)
         pad = {"padx": 10, "pady": 4}
         main = ttk.Frame(root, padding=12)

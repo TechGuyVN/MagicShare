@@ -1,4 +1,4 @@
-# MagicMouse
+# MagicShare
 
 Dùng chung một con chuột cho máy Windows và MacBook qua mạng LAN. Đẩy chuột chạm cạnh trái/phải của màn hình này thì con trỏ nhảy sang màn hình kia; đẩy ngược lại thì quay về. Chuột (hoặc trackpad) của máy nào cũng điều khiển được máy còn lại.
 
@@ -22,7 +22,7 @@ Nhấp đôi file khởi động trên mỗi máy:
 - **Windows:** `start-windows.bat`
 - **macOS:** `start-mac.command` (lần đầu tự cài thư viện, cần mạng). Nếu file không chạy được, mở Terminal trong thư mục này và gõ `chmod +x start-mac.command`. Sau đó cấp quyền cho Terminal tại *System Settings > Privacy & Security > Accessibility* và *Input Monitoring*.
 
-Trong cửa sổ MagicMouse, nhập cùng một **Mật khẩu chung** trên cả hai máy rồi bấm **Bắt đầu**. Không cần chọn vai trò:
+Trong cửa sổ MagicShare, nhập cùng một **Mật khẩu chung** trên cả hai máy rồi bấm **Bắt đầu**. Không cần chọn vai trò:
 
 - **Vai trò tự động (mặc định):** máy mở trước làm server, máy mở sau tự tìm thấy nó trong mạng LAN và làm client. Nếu hai máy mở cùng lúc và cùng thành server, sau vài giây một máy tự nhường.
 - **IP máy kia:** không bắt buộc. Chỉ cần nhập (trên một trong hai máy) nếu mạng chặn dò tìm tự động và hai máy không tìm thấy nhau. IP của mỗi máy hiện ở dòng đầu cửa sổ.
@@ -50,15 +50,15 @@ python3 magicmouse.py client 192.168.1.10 --side left --password bimat
 
 Phải build trên đúng hệ điều hành đích:
 
-- **Windows:** nhấp đôi `build-windows.bat` → ra `dist\MagicMouse.exe` (một file duy nhất, khoảng 10 MB).
-- **macOS:** nhấp đôi `build-mac.command` → ra `dist/MagicMouse.app`. Kéo app vào thư mục Applications nếu muốn.
+- **Windows:** nhấp đôi `build-windows.bat` → ra `dist\MagicShare.exe` (một file duy nhất, khoảng 10 MB).
+- **macOS:** nhấp đôi `build-mac.command` → ra `dist/MagicShare.app`. Kéo app vào thư mục Applications nếu muốn.
 
 Máy build cần Python 3 (kèm tkinter) và mạng để tải PyInstaller; máy dùng app thì không cần gì. Hoặc build bằng tay: `python -m pip install pyinstaller` rồi `python build.py`.
 
 Ghi chú cho bản đóng gói:
 
-- Thiết lập và log nằm ở `%APPDATA%\MagicMouse` (Windows) hoặc `~/Library/Application Support/MagicMouse` (macOS).
-- macOS: cấp quyền cho chính **MagicMouse** (không phải Terminal) tại *Privacy & Security > Accessibility* và *Input Monitoring*. App không có chữ ký của Apple nên mỗi lần build lại phải cấp quyền lại; nếu chép app sang máy Mac khác, lần mở đầu phải nhấp chuột phải > **Open**.
+- Thiết lập và log nằm ở `%APPDATA%\MagicShare` (Windows) hoặc `~/Library/Application Support/MagicShare` (macOS).
+- macOS: lần đầu chạy, app tự hiện hộp thoại xin quyền và mở System Settings; bật **MagicShare** (không phải Terminal) tại *Privacy & Security > Accessibility* và *Input Monitoring*. App không có chữ ký của Apple nên mỗi lần build lại phải cấp quyền lại; nếu chép app sang máy Mac khác, lần mở đầu phải nhấp chuột phải > **Open**.
 - Windows: một số phần mềm diệt virus có thể cảnh báo nhầm file `.exe` tự đóng gói vì nó cài hook chuột/bàn phím.
 
 ## Cấu hình
@@ -91,7 +91,7 @@ Windows dùng pixel thật (app tự bật DPI-aware nên tỉ lệ hiển thị
 
 - Kết nối có xác thực mật khẩu; nội dung clipboard được mã hoá, còn chuyển động chuột thì **không**. Độ an toàn của clipboard phụ thuộc vào mật khẩu, nên hãy đặt mật khẩu dài, khó đoán và chỉ dùng trong mạng LAN tin cậy.
 - Bàn phím: `Ctrl+Alt+Del` và `Win+L` luôn do Windows xử lý tại chỗ. Phím media, phím `Fn`, NumLock, PrintScreen chưa được chuyển tiếp. Trên Mac, khi đang ở ô nhập mật khẩu (Secure Input) hệ thống không cho app đọc bàn phím.
-- Windows: khi cửa sổ đang chạy quyền Administrator ở phía trước, app không nhận/bơm được chuột trừ khi MagicMouse cũng chạy quyền Administrator.
+- Windows: khi cửa sổ đang chạy quyền Administrator ở phía trước, app không nhận/bơm được chuột trừ khi MagicShare cũng chạy quyền Administrator.
 - Nhiều màn hình trên một máy: cạnh chuyển là cạnh ngoài cùng của toàn bộ vùng hiển thị.
 - Nếu mất kết nối khi đang điều khiển máy kia, chuột tự trả về máy này sau tối đa 5 giây.
 

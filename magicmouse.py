@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MagicMouse - dùng chung một con chuột cho máy Windows và máy Mac qua mạng LAN.
+"""MagicShare - dùng chung một con chuột cho máy Windows và máy Mac qua mạng LAN.
 
   Máy A:  python magicmouse.py server --side right --password bimat
   Máy B:  python magicmouse.py client 192.168.1.10 --side left --password bimat
@@ -150,7 +150,7 @@ def main():
 
     if not cfg["password"]:
         log("CẢNH BÁO: chưa đặt mật khẩu, bất kỳ ai trong mạng cũng có thể điều khiển chuột máy này.")
-    log("MagicMouse (%s) - máy kia ở bên %s, clipboard %s, bàn phím %s. Nhấn Ctrl+C để thoát."
+    log("MagicShare (%s) - máy kia ở bên %s, clipboard %s, bàn phím %s. Nhấn Ctrl+C để thoát."
         % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải",
            "bật" if cfg["clipboard"] else "tắt", "bật" if cfg["keyboard"] else "tắt"))
     session.clipboard = bool(cfg["clipboard"])
