@@ -16,7 +16,7 @@ Push the pointer past the edge of one screen and it appears on the other compute
   - **Text**, up to 1 million characters.
   - **Images**, such as screenshots or *Copy Image* in a browser, Preview or Paint.
   - **Files and folders** copied in Finder or Explorer, up to 200 MB per copy.
-- **Shared sound.** Tick *Sound* on a machine and everything it plays (music, videos, calls) moves to the other machine's speakers while the two are connected; that machine goes quiet. Each machine has its own switch.
+- **Shared sound.** Turn on *Sound* on a machine and everything it plays (music, videos, calls) moves to the other machine's speakers while the two are connected; that machine goes quiet. Each machine has its own switch.
 - **Zero setup.** No server or client to pick: the first machine started waits, the second one finds it on the LAN automatically.
 - **Safe on shared networks.** Machines only pair with a machine that uses the same password. The clipboard is encrypted, and a connected pair ignores any third machine.
 - **12 languages.** English (default), Tiếng Việt, 中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский, ไทย, Bahasa Indonesia.
@@ -40,8 +40,13 @@ Both machines must run the same version.
 4. Click **Start** on both. The dot turns green when they are connected.
 
 <p align="center">
-  <img src="docs/app.svg" alt="The MagicShare window: shared password, side of the other machine, feature switches, Start/Stop button and log" width="620">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/app-dark.png">
+    <img src="docs/app-light.png" alt="The MagicShare window on Windows: connection settings and feature switches on the left; status, Start/Stop button and log on the right" width="760">
+  </picture>
 </p>
+
+The window follows the system light or dark mode. On a Mac there is one more switch, **Windows Ctrl = Mac Command**.
 
 The status dot means: **grey** stopped · **yellow** running, not connected yet · **green** connected · **red** stopped because of an error (see the log).
 
@@ -51,8 +56,8 @@ Good to know:
 - If both machines are set to the same side, the second one flips its side automatically.
 - **Several pairs on one network:** give each pair its own password. Machines only see partners with the same password.
 - Turning a feature on or off while running restarts the connection to apply it.
-- Tick **Start automatically when the app opens** to skip the Start button next time.
-- Use the **Language** button (top right) to switch languages. The change applies at once and is remembered.
+- Turn on **Start automatically when the app opens** to skip the Start button next time.
+- Use the **language menu** (top right) to switch languages. The change applies at once and is remembered.
 
 ### macOS permissions
 
@@ -83,7 +88,7 @@ Once everything is allowed, the app restarts its engine by itself; you do not ne
 
 ## Sound details
 
-- The machine with *Sound* ticked captures what it plays and mutes its own speakers; the other machine plays it on its default output. Tick *Sound* on both machines to send each one's sound to the other.
+- The machine with *Sound* turned on captures what it plays and mutes its own speakers; the other machine plays it on its default output. Turn *Sound* on for both machines to send each one's sound to the other.
 - Sound is sent as uncompressed 48 kHz stereo (about 2 Mbit/s, only while something is playing), encrypted like the clipboard, with about 0.1 s of delay. Use it for media and notifications rather than for lip-synced video.
 - Sending a Mac's sound needs macOS 14.2 or later. Any Mac can play sound coming from the PC.
 - On Windows the speakers are unmuted again when sharing stops, even if the app was closed abruptly (on the next start).
