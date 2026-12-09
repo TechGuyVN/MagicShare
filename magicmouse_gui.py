@@ -116,16 +116,17 @@ class App:
         self.texts = []  # (widget, thuộc tính, chuỗi tiếng Anh, tham số) để dịch lại khi đổi ngôn ngữ
 
         root.title("MagicShare")
-        root.geometry("960x660")
-        root.minsize(860, 600)
+        root.geometry("1000x660")
+        root.minsize(900, 520)
         root.configure(fg_color=WINDOW)
-        root.grid_columnconfigure(0, weight=0, minsize=430)
+        root.grid_columnconfigure(0, weight=0, minsize=470)
         root.grid_columnconfigure(1, weight=1)
         root.grid_rowconfigure(1, weight=1)
 
-        self._build_header(root)
-        left = ctk.CTkScrollableFrame(root, fg_color="transparent", width=420)
+        self.header = self._build_header(root)
+        left = ctk.CTkScrollableFrame(root, fg_color="transparent", width=450)
         left.grid(row=1, column=0, sticky="nsew", padx=(16, 8), pady=(0, 16))
+        self.left = left
         self._build_connection(left, cfg)
         self._build_features(left)
         right = ctk.CTkFrame(root, fg_color="transparent")
@@ -136,6 +137,8 @@ class App:
         self.retranslate()
         self.setting_widgets = [self.host_entry, self.pw_entry, self.port_entry, self.speed_entry]
         self.sync_widgets()
+        self._setup_scrolling()
+        self.fit_window()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.pump)
         if self.autostart.get():
@@ -149,16 +152,80 @@ class App:
 
     def _card(self, parent, title=None):
         card = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=14)
-        card.pack(fill="x", pady=(0, 14))
+        card.pack(fill="x", pady=(0, 12))
         card.grid_columnconfigure(0, weight=1)
         if title:
             self.label(ctk.CTkLabel(card, font=ctk.CTkFont(size=15, weight="bold"), anchor="w"), title) \
-                .grid(row=0, column=0, columnspan=2, sticky="w", padx=18, pady=(14, 6))
+                .grid(row=0, column=0, columnspan=2, sticky="w", padx=18, pady=(12, 2))
         return card
 
     def _field(self, card, row, title):
         self.label(ctk.CTkLabel(card, text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w"), title) \
-            .grid(row=row, column=0, columnspan=2, sticky="w", padx=18, pady=(8, 2))
+            .grid(row=row, column=0, columnspan=2, sticky="w", padx=18, pady=(6, 2))
+
+    def fit_window(self):
+        """Cao vừa đủ để thấy hết cột thiết lập (khỏi phải cuộn), nhưng không quá màn hình."""
+        root = self.root
+        root.update()
+        scale = ctk.ScalingTracker.get_window_scaling(root) or 1.0
+        canvas = self.left._parent_canvas
+        # phần nội dung còn bị che = cao nội dung - cao vùng hiển thị (đơn vị pixel thật)
+        need = root.winfo_height() + self.left.winfo_reqheight() - canvas.winfo_height() + 4
+        room = root.winfo_screenheight() - (100 if IS_MAC else 90)  # chừa thanh menu/Dock/taskbar
+        height = max(520, int(min(need, room) / scale))
+        root.geometry("%dx%d" % (int(root.winfo_width() / scale), height))
+
+    def _setup_scrolling(self):
+        """Cuộn cột thiết lập bằng con lăn chuột và trackpad.
+
+        Tk 9 gửi cuộn trackpad bằng sự kiện <TouchpadScroll> (CustomTkinter không bắt), còn con lăn
+        trên macOS có delta lớn khiến CustomTkinter cuộn một phát tới cuối, nên tự xử lý cả hai."""
+        canvas = self.left._parent_canvas
+        canvas.configure(yscrollincrement=1)  # cuộn theo từng pixel
+        root = self.root
+        root.unbind_all("<MouseWheel>")  # bỏ xử lý mặc định của CustomTkinter
+        area = str(self.left._parent_frame)
+
+        def over_settings(event):
+            w = root.winfo_containing(event.x_root, event.y_root)
+            return w is not None and (str(w) == area or str(w).startswith(area + "."))
+
+        def scroll(pixels):
+            if canvas.yview() != (0.0, 1.0) and pixels:
+                canvas.yview_scroll(int(pixels), "units")
+
+        def on_wheel(event):
+            if over_settings(event):
+                d = event.delta
+                steps = d / 120.0 if abs(d) >= 120 else d  # Tk 9: 120 mỗi nấc; Tk 8.6 trên Mac: 1
+                scroll(-steps * 40)
+
+        def on_touchpad(event):
+            if over_settings(event):
+                try:
+                    _, dy = root.tk.call("tk::PreciseScrollDeltas", event.delta)
+                except tk.TclError:
+                    return
+                scroll(-float(dy))
+
+        root.bind_all("<MouseWheel>", on_wheel, add=True)
+        root.bind_all("<Button-4>", lambda e: over_settings(e) and scroll(-40), add=True)  # Linux
+        root.bind_all("<Button-5>", lambda e: over_settings(e) and scroll(40), add=True)
+        try:
+            root.bind_all("<TouchpadScroll>", on_touchpad, add=True)
+        except tk.TclError:
+            pass  # Tk 8.6 không có sự kiện này
+
+        bar = self.left._scrollbar
+
+        def update_bar(_=None):
+            # Đủ chỗ thì ẩn thanh cuộn; thiếu chỗ thì hiện lại.
+            if canvas.yview() == (0.0, 1.0):
+                bar.grid_remove()
+            else:
+                bar.grid()
+        canvas.bind("<Configure>", lambda e: root.after_idle(update_bar), add=True)
+        self.left.bind("<Configure>", lambda e: root.after_idle(update_bar), add=True)
 
     def _build_header(self, root):
         f = ctk.CTkFrame(root, fg_color="transparent")
@@ -172,25 +239,26 @@ class App:
                                            command=self.language_changed, dynamic_resizing=False)
         self.lang_menu.set(LANGS[self.lang])
         self.lang_menu.grid(row=0, column=2, sticky="e")
+        return f
 
     def _build_connection(self, parent, cfg):
         card = self._card(parent, N_("Connection"))
         self._field(card, 1, N_("Other machine is on the"))
-        self.side_button = ctk.CTkSegmentedButton(card, command=self.side_changed, height=34)
+        self.side_button = ctk.CTkSegmentedButton(card, command=self.side_changed, height=32)
         self.side_button.grid(row=2, column=0, columnspan=2, sticky="ew", padx=18)
 
         self._field(card, 3, N_("Shared password"))
-        self.pw_entry = ctk.CTkEntry(card, show="•", height=34)
+        self.pw_entry = ctk.CTkEntry(card, show="•", height=32)
         self.pw_entry.grid(row=4, column=0, sticky="ew", padx=(18, 8))
         if cfg["password"]:
             self.pw_entry.insert(0, cfg["password"])
-        self.show_button = self.label(ctk.CTkButton(card, width=70, height=34, fg_color="transparent", border_width=1,
+        self.show_button = self.label(ctk.CTkButton(card, width=70, height=32, fg_color="transparent", border_width=1,
                                                     text_color=("gray20", "gray85"), command=self.toggle_password),
                                       N_("Show"))
         self.show_button.grid(row=4, column=1, sticky="e", padx=(0, 18))
 
         self._field(card, 5, N_("Other machine IP"))
-        self.host_entry = self.label(ctk.CTkEntry(card, height=34), N_("Auto-discover on the network"),
+        self.host_entry = self.label(ctk.CTkEntry(card, height=32), N_("Auto-discover on the network"),
                                      attr="placeholder_text")
         self.host_entry.grid(row=6, column=0, columnspan=2, sticky="ew", padx=18)
         if cfg["host"]:
@@ -198,7 +266,7 @@ class App:
 
         self._field(card, 7, N_("Advanced"))
         f = ctk.CTkFrame(card, fg_color="transparent")
-        f.grid(row=8, column=0, columnspan=2, sticky="ew", padx=18, pady=(0, 16))
+        f.grid(row=8, column=0, columnspan=2, sticky="ew", padx=18, pady=(0, 14))
         self.label(ctk.CTkLabel(f), N_("Port")).pack(side="left")
         self.port_entry = ctk.CTkEntry(f, width=80, height=30)
         self.port_entry.insert(0, str(cfg["port"]))
@@ -211,14 +279,14 @@ class App:
 
     def _switch_row(self, card, row, title, desc, variable=None, command=None, always_on=False):
         f = ctk.CTkFrame(card, fg_color="transparent")
-        f.grid(row=row, column=0, columnspan=2, sticky="ew", padx=18, pady=6)
+        f.grid(row=row, column=0, columnspan=2, sticky="ew", padx=18, pady=4)
         f.grid_columnconfigure(0, weight=1)
         self.label(ctk.CTkLabel(f, font=ctk.CTkFont(size=14, weight="bold"), anchor="w", justify="left",
-                                wraplength=300), title) \
+                                wraplength=340), title) \
             .grid(row=0, column=0, sticky="w")
         if desc:
             self.label(ctk.CTkLabel(f, text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w",
-                                    justify="left", wraplength=300), desc).grid(row=1, column=0, sticky="w")
+                                    justify="left", wraplength=340), desc).grid(row=1, column=0, sticky="w")
         sw = ctk.CTkSwitch(f, text="", width=46, variable=variable, command=command,
                            progress_color=GREEN, onvalue=True, offvalue=False)
         sw.grid(row=0, column=1, rowspan=2, sticky="e")
@@ -248,7 +316,7 @@ class App:
                              self.ctrl_is_cmd, self.feature_changed)
         r += 1
         ctk.CTkFrame(card, height=1, fg_color=("gray85", "gray25")).grid(row=r, column=0, columnspan=2,
-                                                                         sticky="ew", padx=18, pady=6)
+                                                                         sticky="ew", padx=18, pady=4)
         r += 1
         self._switch_row(card, r, N_("Start automatically when the app opens"), None, self.autostart, self.save_config)
         ctk.CTkFrame(card, height=8, fg_color="transparent").grid(row=r + 1, column=0)
