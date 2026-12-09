@@ -29,7 +29,7 @@ Trong cửa sổ MagicShare, nhập cùng một **Shared password** trên cả h
 - **Other machine IP:** không bắt buộc. Chỉ cần nhập (trên một trong hai máy) nếu mạng chặn dò tìm tự động và hai máy không tìm thấy nhau. IP của mỗi máy hiện ở dòng đầu cửa sổ.
 - **Other machine is on the:** mặc định Mac nằm bên phải Windows. Nếu thực tế ngược lại, đổi trên cả hai máy; nếu hai máy lỡ đặt cùng một bên, máy client tự lấy bên ngược lại.
 
-**Ngôn ngữ:** mặc định tiếng Anh. Bấm nút **Language** ở góc trên bên phải cửa sổ để chọn ngôn ngữ khác (hiện có English, Tiếng Việt); đổi xong áp dụng ngay và được lưu lại. Thêm ngôn ngữ mới trong `mm/i18n.py`.
+**Ngôn ngữ:** mặc định tiếng Anh. Bấm nút **Language** ở góc trên bên phải cửa sổ để chọn ngôn ngữ khác (English, Tiếng Việt, 中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский, ไทย, Bahasa Indonesia); đổi xong áp dụng ngay và được lưu lại. Mỗi ngôn ngữ là một file trong `mm/locales/`; thêm ngôn ngữ mới theo hướng dẫn ở đầu `mm/i18n.py`.
 
 Chấm tròn cạnh nút cho biết trạng thái: xám = đã dừng, vàng = đang chạy nhưng chưa kết nối, xanh = đã kết nối, đỏ = dừng do lỗi. Bật/tắt tính năng khi đang chạy sẽ tự khởi động lại kết nối để áp dụng. Thiết lập được lưu vào `config.json`; tick **Start automatically when the app opens** để lần sau mở lên là chạy luôn.
 
@@ -78,7 +78,7 @@ Giao diện tự lưu thiết lập vào `config.json`. Khi chạy bằng dòng 
 | `ctrl_is_cmd` | chỉ có tác dụng trên Mac: Ctrl của Windows = Command của Mac | `true` |
 | `clipboard` | đồng bộ clipboard chữ giữa hai máy | `true` |
 | `speed` | hệ số tốc độ con trỏ khi máy này bị điều khiển; `"auto"` = theo tỉ lệ chiều cao hai màn hình | `1.0` |
-| `lang` | ngôn ngữ của giao diện và log: `en` (tiếng Anh) hoặc `vi` (tiếng Việt). Dòng lệnh: `--lang vi` | `en` |
+| `lang` | ngôn ngữ của giao diện và log: `en`, `vi`, `zh`, `ja`, `ko`, `es`, `fr`, `de`, `pt`, `ru`, `th`, `id`. Dòng lệnh: `--lang vi` | `en` |
 
 ## Cách xử lý độ phân giải
 

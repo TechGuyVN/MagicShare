@@ -13,7 +13,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from mm.i18n import CATALOGS, get_lang, set_lang, tr  # noqa: E402
+from mm.i18n import CATALOGS, LANGS, get_lang, set_lang, tr  # noqa: E402
 from mm.core import CONTROLLED, LOCAL, REMOTE, Session  # noqa: E402
 from mm.net import Link, check_ask, check_reply, discover_ask, discover_reply, seal, unseal  # noqa: E402
 
@@ -517,6 +517,7 @@ class I18nTest(unittest.TestCase):
                 src = fh.read()
             keys |= {ast.literal_eval(m) for m in re.findall(r'\btr\(("(?:[^"\\]|\\.)*")\)', src)}
         self.assertGreater(len(keys), 50)
+        self.assertEqual(set(LANGS) - {"en"}, set(CATALOGS))
         for lang, catalog in CATALOGS.items():
             self.assertEqual(sorted(k for k in keys if k not in catalog), [], lang)
             for en, text in catalog.items():
