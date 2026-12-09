@@ -123,7 +123,7 @@ class WinBackend:
         # Trình quản lý mật khẩu đánh dấu dữ liệu nhạy cảm bằng định dạng này: không đồng bộ.
         secret = user32.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
         if not self._open_clipboard(None):
-            return None
+            raise OSError("clipboard đang bị app khác chiếm")
         try:
             if secret and user32.IsClipboardFormatAvailable(secret):
                 return None

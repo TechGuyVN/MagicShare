@@ -36,6 +36,7 @@ class Session:
         self._vx = self._vy = 0.0  # vị trí con trỏ ảo khi CONTROLLED
         self._held = set()  # các nút đang được máy kia giữ trên máy này
         self.clipboard = True
+        self.peer_clipboard = True  # máy kia có hỗ trợ clipboard không (biết sau khi bắt tay)
         self._clip = None  # nội dung clipboard gần nhất đã gửi/nhận (để không gửi vòng lại)
 
     # ------------------------------------------------------------ kết nối
@@ -46,6 +47,11 @@ class Session:
         with self._lock:
             self._send_fn = send_fn
             self.connected = True
+        if self.clipboard and not self.peer_clipboard:
+            self.log("CẢNH BÁO: máy kia đang chạy bản cũ hoặc đã tắt clipboard -> KHÔNG đồng bộ được "
+                     "clipboard. Hãy cập nhật code máy kia (git pull) rồi chạy lại.")
+        elif self.clipboard:
+            self.log("Clipboard dùng chung: bật ở cả hai máy.")
         self.log("Màn hình máy này %dx%d, máy kia %dx%d, tốc độ x%.2f"
                  % (r - l, b - t, peer_w, peer_h, self.speed))
 
@@ -82,8 +88,8 @@ class Session:
             try:
                 n = be.clipboard_seq()
                 if n != seq:
+                    text = be.get_clipboard()  # nếu clipboard đang bận sẽ báo lỗi và thử lại vòng sau
                     seq = n
-                    text = be.get_clipboard()
                     if text and text != self._clip:
                         if len(text) > MAX_CLIP:
                             self.log("Clipboard quá lớn (%d ký tự), không đồng bộ." % len(text))
@@ -91,6 +97,9 @@ class Session:
                             pending = text
                 if pending is not None and self.connected:
                     text, pending = pending, None
+                    if not self.peer_clipboard:
+                        self.log("Không gửi clipboard: máy kia chưa hỗ trợ (bản cũ hoặc đã tắt).")
+                        continue
                     self._clip = text
                     self._send({"t": "clip", "text": text})
                     self.log("Đã gửi clipboard sang máy kia (%d ký tự)" % len(text))

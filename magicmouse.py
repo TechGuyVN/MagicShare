@@ -20,8 +20,23 @@ DEFAULTS = {"mode": None, "host": None, "port": 24900, "side": None, "password":
             "clipboard": True}
 
 
+LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "magicmouse.log")
+_log_file = None
+
+
 def log(msg):
-    print("[%s] %s" % (time.strftime("%H:%M:%S"), msg), flush=True)
+    """In ra màn hình và ghi vào magicmouse.log (file được tạo lại mỗi lần chạy)."""
+    global _log_file
+    line = "[%s] %s" % (time.strftime("%H:%M:%S"), msg)
+    print(line, flush=True)
+    try:
+        if _log_file is None:
+            _log_file = open(LOG_PATH, "w", encoding="utf-8")
+        _log_file.write(line + "
+")
+        _log_file.flush()
+    except OSError:
+        pass
 
 
 def load_settings():
@@ -84,8 +99,8 @@ def main():
 
     if not cfg["password"]:
         log("CẢNH BÁO: chưa đặt mật khẩu, bất kỳ ai trong mạng cũng có thể điều khiển chuột máy này.")
-    log("MagicMouse (%s) - máy kia ở bên %s. Nhấn Ctrl+C để thoát."
-        % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải"))
+    log("MagicMouse (%s) - máy kia ở bên %s, clipboard %s. Nhấn Ctrl+C để thoát."
+        % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải", "bật" if cfg["clipboard"] else "tắt"))
     session.clipboard = bool(cfg["clipboard"])
     if session.clipboard:
         threading.Thread(target=session.clipboard_loop, args=(stop,), daemon=True, name="mm-clip").start()
