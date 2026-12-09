@@ -1,5 +1,6 @@
 """Backend Windows: hook chuột mức thấp (WH_MOUSE_LL) + SendInput. Chỉ dùng thư viện chuẩn."""
 import ctypes
+import os
 import struct
 import time
 from ctypes import wintypes
@@ -16,6 +17,78 @@ ULONG_PTR = ctypes.c_size_t
 HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
 MAGIC = 0x4D4D5345  # đánh dấu sự kiện do chính app này bơm vào
+
+# File hình mà GDI+ của Windows đọc được.
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
+MAX_IMAGE_PIXELS = 40 * 1000 * 1000  # hình lớn hơn thì chỉ dán được dạng file
+
+
+class _GdiplusStartupInput(ctypes.Structure):
+    _fields_ = [("GdiplusVersion", ctypes.c_uint32), ("DebugEventCallback", ctypes.c_void_p),
+                ("SuppressBackgroundThread", wintypes.BOOL), ("SuppressExternalCodecs", wintypes.BOOL)]
+
+
+class _GpRect(ctypes.Structure):
+    _fields_ = [("X", ctypes.c_int), ("Y", ctypes.c_int), ("Width", ctypes.c_int), ("Height", ctypes.c_int)]
+
+
+class _BitmapData(ctypes.Structure):
+    _fields_ = [("Width", ctypes.c_uint), ("Height", ctypes.c_uint), ("Stride", ctypes.c_int),
+                ("PixelFormat", ctypes.c_int), ("Scan0", ctypes.c_void_p), ("Reserved", ctypes.c_void_p)]
+
+
+def image_file_to_dib(path):
+    """Đọc một file hình (PNG, JPEG...) bằng GDI+ và trả về DIB 24 bit cho clipboard, hoặc None.
+
+    Hình được vẽ lên nền trắng (GDI+ làm, nên nhanh cả với ảnh lớn): DIB 24 bit là dạng mọi
+    ứng dụng Windows đều đọc đúng, còn vùng trong suốt nếu để nguyên sẽ hiện thành màu đen."""
+    g = ctypes.WinDLL("gdiplus")
+    token = ctypes.c_size_t()
+    startup = _GdiplusStartupInput(1, None, False, False)
+    if g.GdiplusStartup(ctypes.byref(token), ctypes.byref(startup), None) != 0:
+        return None
+    src, dst, gfx = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    try:
+        if g.GdipCreateBitmapFromFile(ctypes.c_wchar_p(path), ctypes.byref(src)) != 0 or not src:
+            return None
+        w, h = ctypes.c_uint(), ctypes.c_uint()
+        g.GdipGetImageWidth(src, ctypes.byref(w))
+        g.GdipGetImageHeight(src, ctypes.byref(h))
+        w, h = w.value, h.value
+        if not w or not h or w * h > MAX_IMAGE_PIXELS:
+            return None
+        fmt24 = 0x21808  # PixelFormat24bppRGB (bộ nhớ: B, G, R; mỗi hàng đệm đủ bội số 4 byte như DIB)
+        if g.GdipCreateBitmapFromScan0(w, h, 0, fmt24, None, ctypes.byref(dst)) != 0 or not dst:
+            return None
+        if g.GdipGetImageGraphicsContext(dst, ctypes.byref(gfx)) != 0 or not gfx:
+            return None
+        g.GdipGraphicsClear(gfx, ctypes.c_uint32(0xFFFFFFFF))  # nền trắng
+        g.GdipSetInterpolationMode(gfx, 5)  # NearestNeighbor: chép đúng từng điểm ảnh
+        g.GdipSetPixelOffsetMode(gfx, 4)  # Half
+        if g.GdipDrawImageRectI(gfx, src, 0, 0, w, h) != 0:
+            return None
+        rect, data = _GpRect(0, 0, w, h), _BitmapData()
+        if g.GdipBitmapLockBits(dst, ctypes.byref(rect), 1, fmt24, ctypes.byref(data)) != 0:
+            return None
+        try:
+            row = (w * 3 + 3) & ~3
+            stride = data.Stride
+            if abs(stride) < row:
+                return None
+            # DIB lưu từ dưới lên
+            pixels = b"".join(ctypes.string_at(data.Scan0 + y * stride, row) for y in range(h - 1, -1, -1))
+        finally:
+            g.GdipBitmapUnlockBits(dst, ctypes.byref(data))
+    finally:
+        if gfx:
+            g.GdipDeleteGraphics(gfx)
+        if dst:
+            g.GdipDisposeImage(dst)
+        if src:
+            g.GdipDisposeImage(src)
+        g.GdiplusShutdown(token)
+    header = struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(pixels), 2835, 2835, 0, 0)
+    return header + pixels
 
 
 class MSLLHOOKSTRUCT(ctypes.Structure):
@@ -255,7 +328,33 @@ class WinBackend:
         items = [(CF_HDROP, drop)]
         if effect:
             items.append((effect, struct.pack("<I", DROPEFFECT_COPY)))  # dán = chép, không phải cắt
+        items += self._image_formats(paths)
         self._write(items)
+
+    @staticmethod
+    def _image_formats(paths):
+        """Nếu thứ được copy là đúng một file hình thì đặt thêm chính tấm hình vào clipboard.
+
+        Công cụ chụp màn hình (vd. CleanShot trên Mac) copy hình dưới dạng FILE; không có phần
+        này thì Paint, Word, khung chat... dán ra hình rỗng vì chúng cần dữ liệu hình, còn
+        Explorer vẫn dán được file như thường."""
+        if len(paths) != 1 or os.path.splitext(paths[0])[1].lower() not in IMAGE_EXTS:
+            return []
+        try:
+            if not os.path.isfile(paths[0]):
+                return []
+            dib = image_file_to_dib(paths[0])
+            if not dib:
+                return []
+            items = [(CF_DIB, dib)]
+            if paths[0].lower().endswith(".png"):
+                png = user32.RegisterClipboardFormatW("PNG")  # Office, trình duyệt... ưu tiên PNG gốc
+                if png:
+                    with open(paths[0], "rb") as f:
+                        items.append((png, f.read()))
+            return items
+        except Exception:
+            return []  # không đọc được hình thì vẫn dán được file
 
     def set_clipboard_image(self, bmp):
         self._write([(CF_DIB, clipfmt.bmp_to_dib(bmp))])

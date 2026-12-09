@@ -331,6 +331,51 @@ class AutoRoleTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any("Cannot open port" in x for x in logs), 4), logs)
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows clipboard only")
+class WinImageFileTest(unittest.TestCase):
+    """Copy một FILE hình (vd. ảnh chụp màn hình của CleanShot) phải dán ra được hình trên Windows."""
+
+    def make_png(self, path, w, h, pixels):
+        import struct
+        import zlib
+
+        def chunk(tag, data):
+            body = tag + data
+            return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+        raw = b"".join(b"\0" + bytes(v for px in pixels[y * w:(y + 1) * w] for v in px) for y in range(h))
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+    def test_png_file_becomes_a_bottom_up_24bit_dib_on_white(self):
+        import struct
+        import tempfile
+        from mm.win import WinBackend, image_file_to_dib
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        path = os.path.join(d, "shot.png")
+        # 3x2: hàng trên đỏ, lục, lam; hàng dưới trắng, đen, trong suốt hoàn toàn
+        self.make_png(path, 3, 2, [(255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255),
+                                   (255, 255, 255, 255), (0, 0, 0, 255), (9, 9, 9, 0)])
+        dib = image_file_to_dib(path)
+        size, w, h, planes, bpp, comp = struct.unpack_from("<IiiHHI", dib, 0)
+        self.assertEqual((size, w, h, planes, bpp, comp), (40, 3, 2, 1, 24, 0))
+        row = 12  # 3 điểm ảnh x 3 byte, đệm lên bội số của 4
+        self.assertEqual(len(dib), 40 + row * 2)
+        bottom, top = dib[40:40 + 9], dib[40 + row:40 + row + 9]  # DIB lưu từ dưới lên, thứ tự B G R
+        self.assertEqual(top, bytes([0, 0, 255, 0, 255, 0, 255, 0, 0]))
+        self.assertEqual(bottom, bytes([255, 255, 255, 0, 0, 0, 255, 255, 255]))  # trong suốt -> trắng
+        # Chỉ khi copy đúng một file hình mới kèm dữ liệu hình; trường hợp khác giữ nguyên.
+        self.assertEqual(len(WinBackend._image_formats([path])), 2)  # CF_DIB + "PNG"
+        self.assertEqual(WinBackend._image_formats([path, path]), [])
+        self.assertEqual(WinBackend._image_formats([__file__]), [])
+        self.assertEqual(WinBackend._image_formats([os.path.join(d, "missing.png")]), [])
+        bad = os.path.join(d, "broken.png")
+        with open(bad, "wb") as f:
+            f.write(b"not an image")
+        self.assertEqual(WinBackend._image_formats([bad]), [])
+
+
 class EntryPointTest(unittest.TestCase):
     def test_every_source_file_compiles(self):
         import glob
