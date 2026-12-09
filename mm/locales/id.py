@@ -136,4 +136,6 @@ STRINGS = {
     'Sound': 'Suara',
     'Text, images and files: copy on one machine, paste on the other': 'Teks, gambar, dan file: salin di satu komputer, tempel di komputer lain',
     'Accessibility permission was turned off. Restarting to ask for it again ...': 'Izin Aksesibilitas dimatikan. Memulai ulang untuk memintanya lagi ...',
+    'Open MagicShare': 'Buka MagicShare',
+    'Quit MagicShare': 'Keluar dari MagicShare',
 }

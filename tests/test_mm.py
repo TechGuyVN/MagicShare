@@ -799,7 +799,7 @@ class SoundTest(unittest.TestCase):
 
 class I18nTest(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    FILES = ["magicmouse.py", "magicmouse_gui.py", "mm/net.py", "mm/core.py", "mm/mac.py", "mm/win.py", "mm/audio.py"]
+    FILES = ["magicmouse.py", "magicmouse_gui.py", "mm/net.py", "mm/core.py", "mm/mac.py", "mm/win.py", "mm/audio.py", "mm/tray.py"]
     SPEC = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[sdrfx%]")
 
     def tearDown(self):

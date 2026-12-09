@@ -136,4 +136,6 @@ STRINGS = {
     'Sound': 'Âm thanh',
     'Text, images and files: copy on one machine, paste on the other': 'Chữ, hình và file: copy ở máy này, dán ở máy kia',
     'Accessibility permission was turned off. Restarting to ask for it again ...': 'Quyền Trợ năng (Accessibility) vừa bị tắt. Đang khởi động lại để xin lại quyền ...',
+    'Open MagicShare': 'Mở MagicShare',
+    'Quit MagicShare': 'Thoát MagicShare',
 }

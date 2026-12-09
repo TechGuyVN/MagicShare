@@ -136,4 +136,6 @@ STRINGS = {
     'Sound': '사운드',
     'Text, images and files: copy on one machine, paste on the other': '텍스트, 이미지, 파일: 한 컴퓨터에서 복사하고 다른 컴퓨터에서 붙여넣기',
     'Accessibility permission was turned off. Restarting to ask for it again ...': '손쉬운 사용 권한이 꺼졌습니다. 권한을 다시 요청하기 위해 재시작하는 중 ...',
+    'Open MagicShare': 'MagicShare 열기',
+    'Quit MagicShare': 'MagicShare 종료',
 }

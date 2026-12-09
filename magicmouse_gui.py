@@ -15,6 +15,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
+from mm import tray
 from mm.core import RESTART_EXIT
 from mm.i18n import LANGS, N_, set_lang, tr
 from mm.paths import data_dir, is_frozen
@@ -100,6 +101,8 @@ class App:
         self.root = root
         self.proc = None
         self.lines = queue.Queue()
+        self.calls = queue.Queue()  # việc từ biểu tượng khay/thanh menu, chạy trong luồng giao diện
+        self.tray = None
         self.restart_pending = False
         self.state = "stopped"
         cfg = load_config()
@@ -139,7 +142,15 @@ class App:
         self.sync_widgets()
         self._setup_scrolling()
         self.fit_window()
-        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        # Biểu tượng trên thanh menu (Mac) / khay hệ thống (Windows): đóng hoặc thu nhỏ cửa sổ thì
+        # app vẫn chạy ở đó; nhấn vào biểu tượng để mở lại.
+        self.tray = tray.create(self.calls.put, self.show_window, self.quit_app)
+        self.set_state(self.state)
+        root.protocol("WM_DELETE_WINDOW", self.hide_window if self.tray else self.quit_app)
+        root.bind("<Unmap>", self._on_unmap, add=True)
+        if IS_MAC:
+            root.createcommand("::tk::mac::ReopenApplication", self.show_window)  # nhấn biểu tượng trên Dock
+            root.createcommand("::tk::mac::Quit", self.quit_app)  # Cmd+Q
         root.after(100, self.pump)
         if self.autostart.get():
             root.after(300, self.start)
@@ -226,6 +237,27 @@ class App:
                 bar.grid()
         canvas.bind("<Configure>", lambda e: root.after_idle(update_bar), add=True)
         self.left.bind("<Configure>", lambda e: root.after_idle(update_bar), add=True)
+
+    # ------------------------------------------------------------ khay / thanh menu
+    def hide_window(self):
+        self.save_config()
+        self.root.withdraw()
+
+    def show_window(self):
+        root = self.root
+        root.deiconify()
+        root.lift()
+        if not IS_MAC:  # Windows không cho tự đưa cửa sổ lên trên nếu không mượn "topmost"
+            root.attributes("-topmost", True)
+            root.after(200, lambda: root.attributes("-topmost", False))
+        root.focus_force()
+        if self.tray:
+            self.tray.activate()
+
+    def _on_unmap(self, event):
+        # Thu nhỏ cửa sổ: ẩn hẳn xuống khay / thanh menu (không chiếm chỗ trên thanh tác vụ).
+        if event.widget is self.root and self.tray and self.root.state() == "iconic":
+            self.root.after(50, self.root.withdraw)
 
     def _build_header(self, root):
         f = ctk.CTkFrame(root, fg_color="transparent")
@@ -358,6 +390,8 @@ class App:
         self.show_button.configure(text=tr("Hide") if self.show_pw else tr("Show"))
         self.set_button()
         self.set_state(self.state)
+        if self.tray:
+            self.tray.retranslate()
 
     def language_changed(self, name):
         code = next((c for c, n in LANGS.items() if n == name), "en")
@@ -516,6 +550,8 @@ class App:
         text, color = STATES[state]
         self.status.configure(text=tr(text))
         self.dot.configure(text_color=color)
+        if self.tray:
+            self.tray.set_status(tr(text), state == "connected")
 
     def append(self, line):
         self.log.configure(state="normal")
@@ -547,9 +583,15 @@ class App:
                 self.append(line)
         except queue.Empty:
             pass
+        while True:
+            try:
+                fn = self.calls.get_nowait()
+            except queue.Empty:
+                break
+            fn()
         self.root.after(100, self.pump)
 
-    def on_close(self):
+    def quit_app(self):
         proc = self.proc
         self.save_config()
         if proc is not None:
@@ -561,6 +603,9 @@ class App:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        if self.tray:
+            self.tray.close()
+            self.tray = None
         self.root.destroy()
 
 
