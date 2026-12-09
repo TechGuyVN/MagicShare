@@ -5,12 +5,12 @@ cd /d "%~dp0"
 
 where uv >nul 2>nul
 if not errorlevel 1 (
-    uv run --no-project --python 3.12 --with pyinstaller python build.py
+    uv run --no-project --python 3.12 --with pyinstaller --with customtkinter python build.py
     goto done
 )
 where py >nul 2>nul
 if not errorlevel 1 (
-    py -3 -m pip install --quiet --upgrade pyinstaller
+    py -3 -m pip install --quiet --upgrade pyinstaller customtkinter
     py -3 build.py
     goto done
 )

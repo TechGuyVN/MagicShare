@@ -86,7 +86,8 @@ def main():
         shutil.rmtree(os.path.join(HERE, stale), ignore_errors=True)
 
     args = ["app.py", "--name", NAME, "--noconfirm", "--clean", "--windowed",
-            "--specpath", "build", "--paths", HERE]
+            "--specpath", "build", "--paths", HERE,
+            "--collect-data", "customtkinter"]  # giao diện: theme .json và font của CustomTkinter
     if sys.platform == "win32":
         # Một file .exe duy nhất.
         args += ["--onefile", "--hidden-import", "mm.win", "--hidden-import", "mm.audio_win",

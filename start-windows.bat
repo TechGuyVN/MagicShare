@@ -17,17 +17,20 @@ if not defined PY (
 if not defined PY goto try_py
 for %%i in ("%PY%") do set "PYW=%%~dpipythonw.exe"
 if not exist "%PYW%" set "PYW=%PY%"
+"%PY%" -c "import customtkinter" >nul 2>nul || (echo Installing the window library, please wait... & uv pip install --quiet --system --break-system-packages --python "%PY%" customtkinter)
 start "" "%PYW%" magicmouse_gui.py
 goto :eof
 
 :try_py
 where pyw >nul 2>nul
 if not errorlevel 1 (
+    py -3 -c "import customtkinter" >nul 2>nul || (echo Installing the window library, please wait... & py -3 -m pip install --quiet --user customtkinter)
     start "" pyw -3 magicmouse_gui.py
     goto :eof
 )
 where pythonw >nul 2>nul
 if not errorlevel 1 (
+    python -c "import customtkinter" >nul 2>nul || (echo Installing the window library, please wait... & python -m pip install --quiet --user customtkinter)
     start "" pythonw magicmouse_gui.py
     goto :eof
 )

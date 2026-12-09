@@ -43,3 +43,8 @@ def get_lang():
 def tr(text):
     """Dịch một chuỗi tiếng Anh sang ngôn ngữ đang chọn."""
     return CATALOGS.get(_lang, {}).get(text, text)
+
+
+def N_(text):
+    """Đánh dấu chuỗi cần dịch nhưng dịch sau (lúc hiển thị bằng tr)."""
+    return text

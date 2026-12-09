@@ -765,7 +765,7 @@ class I18nTest(unittest.TestCase):
         for f in self.FILES:
             with open(os.path.join(self.ROOT, f), encoding="utf-8") as fh:
                 src = fh.read()
-            keys |= {ast.literal_eval(m) for m in re.findall(r'\btr\(("(?:[^"\\]|\\.)*")\)', src)}
+            keys |= {ast.literal_eval(m) for m in re.findall(r'\b(?:tr|N_)\(("(?:[^"\\]|\\.)*")\)', src)}
         self.assertGreater(len(keys), 50)
         self.assertEqual(set(LANGS) - {"en"}, set(CATALOGS))
         for lang, catalog in CATALOGS.items():

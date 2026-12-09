@@ -17,7 +17,7 @@ python3 -c "import tkinter" >/dev/null 2>&1 \
     || fail "This Python has no tkinter (needed for the window). Install Python from https://www.python.org/downloads/ or run: brew install python-tk"
 
 # Lần đầu: tạo môi trường riêng và cài thư viện (cần mạng, mất khoảng 1 phút).
-if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import Quartz, AppKit" >/dev/null 2>&1; then
+if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import Quartz, AppKit, customtkinter" >/dev/null 2>&1; then
     echo "First-time setup..."
     python3 -m venv .venv && .venv/bin/python -m pip install --quiet --upgrade pip \
         && .venv/bin/python -m pip install --quiet -r requirements.txt \
