@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>MagicShare: one mouse, keyboard and clipboard for a Windows PC and a Mac</title>
+  <defs>
+    <linearGradient id="pc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fde"/>
+      <stop offset="1" stop-color="#174ea6"/>
+    </linearGradient>
+    <linearGradient id="mac" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8e5cf6"/>
+      <stop offset="1" stop-color="#d9468f"/>
+    </linearGradient>
+    <clipPath id="typing">
+      <rect x="592" y="196" height="40" width="0">
+        <animate attributeName="width" dur="9s" repeatCount="indefinite"
+                 keyTimes="0;0.45;0.68;1" values="0;0;270;270"/>
+      </rect>
+    </clipPath>
+    <g id="cursor">
+      <path d="M0,0 L0,22 L6,16 L10,26 L14,24 L10,15 L18,15 Z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/>
+    </g>
+    <g id="doc">
+      <path d="M0,0 h22 l10,10 v30 h-32 z" fill="#fff" stroke="#57606a" stroke-width="1.5"/>
+      <path d="M22,0 v10 h10" fill="none" stroke="#57606a" stroke-width="1.5"/>
+      <path d="M6,18 h20 M6,24 h20 M6,30 h14" stroke="#8c959f" stroke-width="2"/>
+    </g>
+    <g id="pic">
+      <rect width="36" height="28" rx="3" fill="#fff" stroke="#57606a" stroke-width="1.5"/>
+      <circle cx="10" cy="9" r="3.5" fill="#f2b705"/>
+      <path d="M4,24 l9,-9 l6,6 l5,-4 l8,7 z" fill="#2da44e"/>
+    </g>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="418" rx="18" fill="#f6f8fa" stroke="#d0d7de"/>
+
+  <!-- Windows PC -->
+  <rect x="52" y="52" width="356" height="226" rx="12" fill="#24292f"/>
+  <rect x="62" y="62" width="336" height="206" rx="6" fill="url(#pc)"/>
+  <rect x="205" y="278" width="50" height="26" fill="#57606a"/>
+  <rect x="160" y="302" width="140" height="10" rx="5" fill="#424a53"/>
+  <g transform="translate(112,326)">
+    <rect width="236" height="44" rx="7" fill="#d0d7de" stroke="#afb8c1"/>
+    <g fill="#fff">
+      <rect x="8" y="7" width="18" height="13" rx="2"/><rect x="30" y="7" width="18" height="13" rx="2"/>
+      <rect x="52" y="7" width="18" height="13" rx="2"/><rect x="74" y="7" width="18" height="13" rx="2"/>
+      <rect x="96" y="7" width="18" height="13" rx="2"/><rect x="118" y="7" width="18" height="13" rx="2"/>
+      <rect x="140" y="7" width="18" height="13" rx="2"/><rect x="162" y="7" width="18" height="13" rx="2"/>
+      <rect x="184" y="7" width="18" height="13" rx="2"/><rect x="206" y="7" width="22" height="13" rx="2"/>
+      <rect x="8" y="24" width="30" height="13" rx="2"/><rect x="42" y="24" width="146" height="13" rx="2"/>
+      <rect x="192" y="24" width="36" height="13" rx="2"/>
+    </g>
+    <!-- phím sáng lên khi đang gõ sang máy Mac -->
+    <rect x="52" y="7" width="18" height="13" rx="2" fill="#fff">
+      <animate attributeName="fill" dur="9s" repeatCount="indefinite" calcMode="discrete"
+               keyTimes="0;0.47;0.5;0.53;0.56;0.6;0.63;0.66;0.69;1" values="#fff;#54aeff;#fff;#54aeff;#fff;#54aeff;#fff;#54aeff;#fff;#fff"/>
+    </rect>
+    <rect x="140" y="7" width="18" height="13" rx="2" fill="#fff">
+      <animate attributeName="fill" dur="9s" repeatCount="indefinite" calcMode="discrete"
+               keyTimes="0;0.485;0.515;0.545;0.58;0.615;0.645;1" values="#fff;#54aeff;#fff;#54aeff;#fff;#54aeff;#fff;#fff"/>
+    </rect>
+    <rect x="42" y="24" width="146" height="13" rx="2" fill="#fff">
+      <animate attributeName="fill" dur="9s" repeatCount="indefinite" calcMode="discrete"
+               keyTimes="0;0.52;0.54;0.62;0.64;1" values="#fff;#54aeff;#fff;#54aeff;#fff;#fff"/>
+    </rect>
+  </g>
+  <text x="230" y="398" text-anchor="middle" font-size="17" font-weight="600" fill="#24292f">Windows PC</text>
+
+  <!-- Mac -->
+  <rect x="566" y="62" width="340" height="216" rx="12" fill="#24292f"/>
+  <rect x="576" y="72" width="320" height="196" rx="6" fill="url(#mac)"/>
+  <path d="M536,278 H936 L922,296 H550 Z" fill="#afb8c1"/>
+  <rect x="706" y="278" width="60" height="6" rx="3" fill="#8c959f"/>
+  <text x="736" y="398" text-anchor="middle" font-size="17" font-weight="600" fill="#24292f">Mac</text>
+
+  <!-- chữ gõ từ bàn phím PC hiện trên Mac -->
+  <g clip-path="url(#typing)">
+    <rect x="592" y="200" width="270" height="30" rx="6" fill="#fff" opacity="0.92"/>
+    <text x="602" y="221" font-size="15" fill="#24292f">Typed on the PC keyboard</text>
+  </g>
+
+  <!-- mạng LAN ở giữa -->
+  <line x1="414" y1="168" x2="560" y2="168" stroke="#8c959f" stroke-width="2.5" stroke-dasharray="7 6">
+    <animate attributeName="stroke-dashoffset" from="26" to="0" dur="1s" repeatCount="indefinite"/>
+  </line>
+  <text x="487" y="150" text-anchor="middle" font-size="13" font-weight="600" fill="#57606a">LAN</text>
+  <text x="487" y="196" text-anchor="middle" font-size="11" fill="#6e7781">encrypted</text>
+
+  <!-- copy file và hình trên Mac, dán trên PC -->
+  <g opacity="0">
+    <use href="#doc" x="0" y="0"/>
+    <use href="#pic" x="40" y="8"/>
+    <animateMotion dur="9s" repeatCount="indefinite" keyTimes="0;0.72;0.9;1" keyPoints="0;0;1;1"
+                   calcMode="linear" path="M690,96 C560,70 380,90 214,150"/>
+    <animate attributeName="opacity" dur="9s" repeatCount="indefinite" calcMode="discrete"
+             keyTimes="0;0.72;1" values="0;1;1"/>
+  </g>
+  <text x="790" y="150" text-anchor="middle" font-size="14" font-weight="600" fill="#fff" opacity="0">⌘C
+    <animate attributeName="opacity" dur="9s" repeatCount="indefinite" calcMode="discrete" keyTimes="0;0.69;0.86;1" values="0;1;0;0"/>
+  </text>
+  <text x="300" y="236" text-anchor="middle" font-size="14" font-weight="600" fill="#fff" opacity="0">Ctrl+V
+    <animate attributeName="opacity" dur="9s" repeatCount="indefinite" calcMode="discrete" keyTimes="0;0.93;1" values="0;1;1"/>
+  </text>
+
+  <!-- con trỏ: sang Mac qua cạnh phải màn hình PC, rồi quay về PC để dán -->
+  <use href="#cursor">
+    <animateMotion dur="9s" repeatCount="indefinite" calcMode="linear"
+                   keyTimes="0;0.06;0.26;0.32;0.44;0.84;0.88;0.9;0.95;1"
+                   values="150,130;150,130;392,150;582,154;700,128;700,128;584,150;392,150;250,175;250,175"/>
+  </use>
+
+  <!-- nhãn tính năng -->
+  <g font-size="13" font-weight="600">
+    <rect x="300" y="16" width="86" height="26" rx="13" fill="#ddf4ff" stroke="#54aeff"/>
+    <text x="343" y="34" text-anchor="middle" fill="#0969da">Mouse</text>
+    <rect x="396" y="16" width="96" height="26" rx="13" fill="#ddf4ff" stroke="#54aeff"/>
+    <text x="444" y="34" text-anchor="middle" fill="#0969da">Keyboard</text>
+    <rect x="502" y="16" width="200" height="26" rx="13" fill="#ddf4ff" stroke="#54aeff"/>
+    <text x="602" y="34" text-anchor="middle" fill="#0969da">Clipboard: text · images · files</text>
+  </g>
+</svg>
