@@ -14,8 +14,10 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+from mm.paths import data_dir, is_frozen
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONFIG = os.path.join(HERE, "config.json")
+CONFIG = os.path.join(data_dir(), "config.json")
 ENGINE = os.path.join(HERE, "magicmouse.py")
 IS_MAC = sys.platform == "darwin"
 MAX_LOG_LINES = 500
@@ -59,14 +61,17 @@ def local_ip():
         return "không rõ"
 
 
-def engine_python():
-    """Tiến trình con cần python có stdout; pythonw.exe thì không có."""
+def engine_command():
+    """Lệnh chạy phần lõi (hook + mạng) như một tiến trình con."""
+    if is_frozen():
+        # Bản đóng gói: gọi lại chính file chạy này ở chế độ lõi (xem app.py).
+        return [sys.executable, "--engine", "--config", CONFIG, "--gui"]
     exe = sys.executable
-    if os.path.basename(exe).lower() == "pythonw.exe":
+    if os.path.basename(exe).lower() == "pythonw.exe":  # pythonw không có stdout
         alt = os.path.join(os.path.dirname(exe), "python.exe")
         if os.path.exists(alt):
-            return alt
-    return exe
+            exe = alt
+    return [exe, "-u", ENGINE, "--config", CONFIG, "--gui"]
 
 
 class App:
@@ -264,11 +269,11 @@ class App:
         flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
         try:
             self.proc = subprocess.Popen(
-                [engine_python(), "-u", ENGINE, "--config", CONFIG, "--gui"], cwd=HERE, env=env,
+                engine_command(), cwd=data_dir(), env=env,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags)
         except OSError as e:
             self.proc = None
-            self.append("LỖI: không chạy được magicmouse.py: %s" % e)
+            self.append("LỖI: không chạy được phần lõi: %s" % e)
             return
         threading.Thread(target=self.read_output, args=(self.proc,), daemon=True).start()
         self.button.configure(text="Dừng")

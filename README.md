@@ -46,6 +46,21 @@ python3 magicmouse.py client 192.168.1.10 --side left --password bimat
 
 `--side` là vị trí của **máy kia** so với máy này. Nhấn `Ctrl+C` để thoát. Windows cần cho phép Python nhận kết nối ở cổng 24900 khi tường lửa hỏi.
 
+## Đóng gói thành app (không cần cài Python trên máy dùng)
+
+Phải build trên đúng hệ điều hành đích:
+
+- **Windows:** nhấp đôi `build-windows.bat` → ra `dist\MagicMouse.exe` (một file duy nhất, khoảng 10 MB).
+- **macOS:** nhấp đôi `build-mac.command` → ra `dist/MagicMouse.app`. Kéo app vào thư mục Applications nếu muốn.
+
+Máy build cần Python 3 (kèm tkinter) và mạng để tải PyInstaller; máy dùng app thì không cần gì. Hoặc build bằng tay: `python -m pip install pyinstaller` rồi `python build.py`.
+
+Ghi chú cho bản đóng gói:
+
+- Thiết lập và log nằm ở `%APPDATA%\MagicMouse` (Windows) hoặc `~/Library/Application Support/MagicMouse` (macOS).
+- macOS: cấp quyền cho chính **MagicMouse** (không phải Terminal) tại *Privacy & Security > Accessibility* và *Input Monitoring*. App không có chữ ký của Apple nên mỗi lần build lại phải cấp quyền lại; nếu chép app sang máy Mac khác, lần mở đầu phải nhấp chuột phải > **Open**.
+- Windows: một số phần mềm diệt virus có thể cảnh báo nhầm file `.exe` tự đóng gói vì nó cài hook chuột/bàn phím.
+
 ## Cấu hình
 
 Giao diện tự lưu thiết lập vào `config.json`. Khi chạy bằng dòng lệnh, có thể chép `config.example.json` thành `config.json` thay vì gõ tham số; tham số dòng lệnh ghi đè lên file.

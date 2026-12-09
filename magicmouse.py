@@ -18,12 +18,13 @@ import traceback
 
 from mm.core import Session
 from mm.net import Link
+from mm.paths import data_dir
 
 DEFAULTS = {"mode": None, "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
             "clipboard": True, "keyboard": True, "ctrl_is_cmd": True}
 
 
-LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "magicmouse.log")
+LOG_PATH = os.path.join(data_dir(), "magicmouse.log")
 _log_file = None
 
 
@@ -67,7 +68,6 @@ def _log_thread_crash(args):
 
 
 def load_settings():
-    here = os.path.dirname(os.path.abspath(__file__))
     p = argparse.ArgumentParser(description="Dùng chung chuột giữa Windows và macOS.")
     p.add_argument("mode", nargs="?", choices=["server", "client"], help="server: chờ kết nối; client: kết nối tới server")
     p.add_argument("host", nargs="?", help="client: IP của máy server (bỏ trống = tự dò tìm trong LAN). server: IP để lắng nghe (mặc định mọi IP)")
@@ -81,7 +81,7 @@ def load_settings():
                    help="không chia sẻ bàn phím")
     p.add_argument("--no-ctrl-cmd", dest="ctrl_is_cmd", action="store_const", const=False,
                    help="không đổi Ctrl (Windows) <-> Command (Mac)")
-    p.add_argument("--config", default=os.path.join(here, "config.json"), help="file cấu hình JSON")
+    p.add_argument("--config", default=os.path.join(data_dir(), "config.json"), help="file cấu hình JSON")
     p.add_argument("--gui", action="store_true", help=argparse.SUPPRESS)  # được giao diện gọi
     a = p.parse_args()
 
@@ -138,6 +138,8 @@ def main():
     if cfg["gui"]:
         # Giao diện giữ đầu ghi của stdin; khi nó đóng (bấm Dừng hoặc giao diện tắt) thì thoát êm.
         def watch_parent():
+            if sys.stdin is None:
+                return  # không có stdin để theo dõi; giao diện sẽ tự kết thúc tiến trình này
             try:
                 sys.stdin.read()
             except Exception:
