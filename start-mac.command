@@ -1,32 +1,28 @@
 #!/bin/bash
-# === MagicMouse - macOS (client). Nhấp đôi để chạy. ===
-# SIDE = máy Windows nằm bên nào của máy Mac này: left hoặc right
-SIDE=left
-PASSWORD=bimat
-PORT=24900
-# IP của máy Windows. Nếu IP đổi hoặc để "auto", app sẽ tự dò tìm trong mạng LAN.
-HOST=20.20.2.238
+# === MagicMouse - mở giao diện trên macOS. Nhấp đôi để chạy. ===
+# Mọi thiết lập (vai trò, mật khẩu, tính năng...) chỉnh trong cửa sổ giao diện.
+# Giữ cửa sổ Terminal này mở trong lúc dùng; đóng nó là app tắt.
 
 cd "$(dirname "$0")" || exit 1
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "Chưa có Python 3. Hãy cài từ https://www.python.org/downloads/ rồi chạy lại."
+fail() {
+    echo "$1"
     read -r -p "Nhấn Enter để đóng..."
     exit 1
-fi
+}
+
+command -v python3 >/dev/null 2>&1 \
+    || fail "Chưa có Python 3. Hãy cài từ https://www.python.org/downloads/ rồi chạy lại."
+python3 -c "import tkinter" >/dev/null 2>&1 \
+    || fail "Python này thiếu tkinter (cần cho giao diện). Cài Python từ https://www.python.org/downloads/ hoặc chạy: brew install python-tk"
 
 # Lần đầu: tạo môi trường riêng và cài thư viện (cần mạng, mất khoảng 1 phút).
-if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import Quartz" >/dev/null 2>&1; then
+if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import Quartz, AppKit" >/dev/null 2>&1; then
     echo "Đang cài đặt lần đầu..."
     python3 -m venv .venv && .venv/bin/python -m pip install --quiet --upgrade pip \
-        && .venv/bin/python -m pip install --quiet -r requirements.txt
-    if [ $? -ne 0 ]; then
-        echo "Cài đặt thất bại. Kiểm tra kết nối mạng rồi chạy lại."
-        read -r -p "Nhấn Enter để đóng..."
-        exit 1
-    fi
+        && .venv/bin/python -m pip install --quiet -r requirements.txt \
+        || fail "Cài đặt thất bại. Kiểm tra kết nối mạng rồi chạy lại."
 fi
 
-.venv/bin/python magicmouse.py client "$HOST" --side "$SIDE" --password "$PASSWORD" --port "$PORT"
-echo
-read -r -p "Nhấn Enter để đóng..."
+echo "MagicMouse đang chạy. Đóng cửa sổ giao diện để thoát."
+.venv/bin/python magicmouse_gui.py || fail "Giao diện thoát do lỗi (xem thông báo phía trên)."

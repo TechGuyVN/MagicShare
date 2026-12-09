@@ -15,34 +15,40 @@ Chuyển tiếp: di chuyển, nút trái/phải/giữa/nút phụ, cuộn.
 
 **Clipboard dùng chung:** copy chữ ở máy này thì paste được ở máy kia và ngược lại (trong vòng dưới 1 giây). Chỉ đồng bộ chữ, tối đa 1 triệu ký tự; hình ảnh và file không được đồng bộ. Nội dung được mã hoá bằng khoá sinh từ mật khẩu chung. Mục mà trình quản lý mật khẩu đánh dấu là nhạy cảm sẽ không được gửi. Tắt bằng `--no-clipboard` hoặc `"clipboard": false`.
 
-## Cài đặt
+## Chạy bằng giao diện (khuyên dùng)
 
-Cần Python 3.8 trở lên trên cả hai máy.
+Nhấp đôi file khởi động trên mỗi máy:
 
-- **Windows**: không cần cài thêm thư viện.
-- **macOS**: `pip3 install -r requirements.txt`, sau đó cấp quyền cho Terminal (hoặc app bạn dùng để chạy lệnh) tại *System Settings > Privacy & Security > Accessibility* và *Input Monitoring*.
+- **Windows:** `start-windows.bat`
+- **macOS:** `start-mac.command` (lần đầu tự cài thư viện, cần mạng). Nếu file không chạy được, mở Terminal trong thư mục này và gõ `chmod +x start-mac.command`. Sau đó cấp quyền cho Terminal tại *System Settings > Privacy & Security > Accessibility* và *Input Monitoring*.
 
-## Chạy
+Trong cửa sổ MagicMouse:
 
-Một máy làm server (chờ kết nối), máy kia làm client. Máy nào làm server cũng được.
+1. Chọn **Vai trò**: một máy là Server, máy kia là Client. Máy nào làm server cũng được.
+2. Trên máy Client, nhập **IP máy server** (IP hiện ở dòng đầu cửa sổ của máy server), hoặc để trống để tự dò tìm trong mạng LAN.
+3. Chọn **Máy kia nằm bên** Trái hay Phải. Hai máy phải chọn ngược nhau.
+4. Nhập cùng một **Mật khẩu chung** trên cả hai máy.
+5. Bật/tắt **Bàn phím**, **Clipboard** tuỳ ý, rồi bấm **Bắt đầu**.
 
-Ví dụ: Windows nằm bên trái, MacBook nằm bên phải, IP của Windows là `192.168.1.10`:
+Chấm tròn cạnh nút cho biết trạng thái: xám = đã dừng, vàng = đang chạy nhưng chưa kết nối, xanh = đã kết nối, đỏ = dừng do lỗi. Bật/tắt tính năng khi đang chạy sẽ tự khởi động lại kết nối để áp dụng. Thiết lập được lưu vào `config.json`; tick **Tự bắt đầu khi mở app** để lần sau mở lên là chạy luôn.
+
+## Chạy bằng dòng lệnh
+
+Cần Python 3.8 trở lên. Windows không cần thư viện ngoài; macOS cần `pip3 install -r requirements.txt`.
 
 ```
-# Trên Windows
+# Máy server (ví dụ Windows, Mac nằm bên phải)
 python magicmouse.py server --side right --password bimat
 
-# Trên MacBook
+# Máy client (ví dụ Mac, Windows nằm bên trái; bỏ IP để tự dò tìm)
 python3 magicmouse.py client 192.168.1.10 --side left --password bimat
 ```
 
-`--side` là vị trí của **máy kia** so với máy này. Hai máy phải đặt ngược nhau (một bên `left`, một bên `right`) và dùng cùng mật khẩu. Nhấn `Ctrl+C` để thoát.
-
-Windows cần cho phép Python nhận kết nối ở cổng 24900 khi tường lửa hỏi.
+`--side` là vị trí của **máy kia** so với máy này. Nhấn `Ctrl+C` để thoát. Windows cần cho phép Python nhận kết nối ở cổng 24900 khi tường lửa hỏi.
 
 ## Cấu hình
 
-Thay vì gõ tham số, chép `config.example.json` thành `config.json` rồi chạy `python magicmouse.py`. Tham số dòng lệnh ghi đè lên file.
+Giao diện tự lưu thiết lập vào `config.json`. Khi chạy bằng dòng lệnh, có thể chép `config.example.json` thành `config.json` thay vì gõ tham số; tham số dòng lệnh ghi đè lên file.
 
 | Khoá | Ý nghĩa | Mặc định |
 |---|---|---|

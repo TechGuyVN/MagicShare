@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import queue
+import signal
 import sys
 import threading
 import time
@@ -81,6 +82,7 @@ def load_settings():
     p.add_argument("--no-ctrl-cmd", dest="ctrl_is_cmd", action="store_const", const=False,
                    help="không đổi Ctrl (Windows) <-> Command (Mac)")
     p.add_argument("--config", default=os.path.join(here, "config.json"), help="file cấu hình JSON")
+    p.add_argument("--gui", action="store_true", help=argparse.SUPPRESS)  # được giao diện gọi
     a = p.parse_args()
 
     cfg = dict(DEFAULTS)
@@ -101,6 +103,7 @@ def load_settings():
             cfg["speed"] = float(cfg["speed"])
         except (TypeError, ValueError):
             p.error("--speed phải là số hoặc 'auto'")
+    cfg["gui"] = a.gui
     return cfg
 
 
@@ -128,6 +131,19 @@ def main():
     session = Session(backend, cfg["side"], cfg["speed"], is_server=cfg["mode"] == "server", log=log)
     link = Link(session, cfg["mode"], cfg["host"], int(cfg["port"]), cfg["password"], log=log)
     stop = threading.Event()
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    except (ValueError, OSError):
+        pass
+    if cfg["gui"]:
+        # Giao diện giữ đầu ghi của stdin; khi nó đóng (bấm Dừng hoặc giao diện tắt) thì thoát êm.
+        def watch_parent():
+            try:
+                sys.stdin.read()
+            except Exception:
+                pass
+            stop.set()
+        threading.Thread(target=watch_parent, daemon=True, name="mm-parent").start()
 
     if not cfg["password"]:
         log("CẢNH BÁO: chưa đặt mật khẩu, bất kỳ ai trong mạng cũng có thể điều khiển chuột máy này.")
@@ -144,7 +160,9 @@ def main():
     except KeyboardInterrupt:
         pass
     except (OSError, PermissionError) as e:
-        sys.exit(str(e))
+        log("LỖI: %s" % e)
+        time.sleep(0.3)  # cho luồng in kịp đưa thông báo ra màn hình
+        sys.exit(1)
     finally:
         stop.set()
         link.close()
