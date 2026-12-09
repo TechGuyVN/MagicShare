@@ -2,7 +2,9 @@
 
 Chạy:  python -m unittest discover -s tests
 """
+import ast
 import os
+import re
 import socket
 import sys
 import threading
@@ -11,8 +13,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from mm.i18n import CATALOGS, get_lang, set_lang, tr  # noqa: E402
 from mm.core import CONTROLLED, LOCAL, REMOTE, Session  # noqa: E402
-from mm.net import Link, seal, unseal  # noqa: E402
+from mm.net import Link, check_ask, check_reply, discover_ask, discover_reply, seal, unseal  # noqa: E402
 
 
 class FakeBackend:
@@ -274,11 +277,11 @@ class AutoRoleTest(unittest.TestCase):
         port = free_port()
         a, la, alog = self.make(port)
         la.start()
-        self.assertTrue(wait_for(lambda: any("làm server" in x for x in alog), 6), alog)
+        self.assertTrue(wait_for(lambda: any("is the server" in x for x in alog), 6), alog)
         b, lb, blog = self.make(port, host="127.0.0.1", side="left", size=(1440, 900))
         lb.start()
         self.assertTrue(wait_for(lambda: a.connected and b.connected, 8), (alog, blog))
-        self.assertTrue(any("làm client" in x for x in blog), blog)
+        self.assertTrue(any("is the client" in x for x in blog), blog)
         self.assertEqual((a.is_server, b.is_server), (True, False))
         # Chuột vẫn qua lại bình thường với vai trò tự chọn.
         a.on_local_move(1920, 540, 1, 0)
@@ -288,7 +291,7 @@ class AutoRoleTest(unittest.TestCase):
         port = free_port()
         a, la, alog = self.make(port, side="right")
         la.start()
-        self.assertTrue(wait_for(lambda: any("làm server" in x for x in alog), 6), alog)
+        self.assertTrue(wait_for(lambda: any("is the server" in x for x in alog), 6), alog)
         b, lb, blog = self.make(port, host="127.0.0.1", side="right")
         lb.start()
         self.assertTrue(wait_for(lambda: a.connected and b.connected, 8), (alog, blog))
@@ -305,7 +308,7 @@ class AutoRoleTest(unittest.TestCase):
         link = Link(sess, "server", None, port, "x", log=logs.append)
         self.addCleanup(link.close)
         link.start()
-        self.assertTrue(wait_for(lambda: any("Không mở được cổng" in x for x in logs), 4), logs)
+        self.assertTrue(wait_for(lambda: any("Cannot open port" in x for x in logs), 4), logs)
 
 
 class EntryPointTest(unittest.TestCase):
@@ -424,6 +427,124 @@ class NetTest(unittest.TestCase):
     def test_wrong_password_rejected(self):
         a, b, la, lb = self.start("bimat", "sai")
         self.assertFalse(wait_for(lambda: a.connected or b.connected, 1.5))
+
+
+class MultiPairTest(unittest.TestCase):
+    """Nhiều cặp máy trong cùng một mạng LAN, mỗi cặp một mật khẩu."""
+
+    def server(self, password):
+        port = free_port()
+        sess = Session(FakeBackend(1920, 1080), "right", is_server=True, log=quiet)
+        logs = []
+        link = Link(sess, "server", "127.0.0.1", port, password, log=logs.append)
+        link.start()
+        self.addCleanup(link.close)
+        self.assertTrue(wait_for(lambda: link._serving))
+        return sess, link, port, logs
+
+    def client(self, port, password):
+        sess = Session(FakeBackend(1440, 900), "left", log=quiet)
+        link = Link(sess, "client", "127.0.0.1", port, password, log=quiet)
+        self.addCleanup(link.close)
+        return sess, link
+
+    def probe(self, port, password):
+        prober = Link(Session(FakeBackend(800, 600), "left", log=quiet), "auto", None, port, password, log=quiet)
+        prober._discover_addr = "127.0.0.1"
+        return prober._discover()
+
+    def test_discovery_packets_are_bound_to_the_password(self):
+        ask = discover_ask(b"cap-1", "abc")
+        self.assertEqual(check_ask(b"cap-1", ask), "abc")
+        self.assertIsNone(check_ask(b"cap-2", ask))
+        self.assertIsNone(check_ask(b"cap-1", ask.replace(b"abc", b"abd")))
+        self.assertIsNone(check_ask(b"cap-1", b"MAGICMOUSE?"))  # bản cũ
+        reply = discover_reply(b"cap-1", "abc", "id1")
+        self.assertEqual(check_reply(b"cap-1", "abc", reply), "id1")
+        self.assertIsNone(check_reply(b"cap-2", "abc", reply))
+        self.assertIsNone(check_reply(b"cap-1", "xyz", reply))  # trả lời cho gói hỏi khác
+
+    def test_server_answers_only_its_own_pair(self):
+        _, link, port, _ = self.server("cap-1")
+        self.assertIsNone(self.probe(port, "cap-2"))
+        found = self.probe(port, "cap-1")
+        self.assertEqual(found, ("127.0.0.1", link._id))
+
+    def test_paired_server_stops_answering(self):
+        a, _, port, _ = self.server("cap-1")
+        b, lb = self.client(port, "cap-1")
+        lb.start()
+        self.assertTrue(wait_for(lambda: a.connected and b.connected))
+        self.assertIsNone(self.probe(port, "cap-1"))
+        lb.close()
+        self.assertTrue(wait_for(lambda: not a.connected, 10))
+        self.assertIsNotNone(self.probe(port, "cap-1"))
+
+    def test_silent_stranger_does_not_block_the_real_peer(self):
+        a, _, port, _ = self.server("cap-1")
+        stranger = socket.create_connection(("127.0.0.1", port))  # kết nối rồi im lặng
+        self.addCleanup(stranger.close)
+        b, lb = self.client(port, "cap-1")
+        lb.start()
+        self.assertTrue(wait_for(lambda: a.connected and b.connected, 3))  # nhanh hơn TIMEOUT 5 giây
+
+    def test_third_machine_cannot_take_over_a_pair(self):
+        a, _, port, logs = self.server("cap-1")
+        b, lb = self.client(port, "cap-1")
+        lb.start()
+        self.assertTrue(wait_for(lambda: a.connected and b.connected))
+        c, lc = self.client(port, "cap-1")
+        lc.start()
+        self.assertTrue(wait_for(lambda: any("already connected" in x for x in logs)), logs)
+        self.assertFalse(c.connected)
+        self.assertTrue(a.connected and b.connected)
+        a.on_local_move(1920, 540, 1, 0)
+        self.assertTrue(wait_for(lambda: b.state == CONTROLLED))  # cặp cũ vẫn chạy bình thường
+
+
+class I18nTest(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    FILES = ["magicmouse.py", "magicmouse_gui.py", "mm/net.py", "mm/core.py", "mm/mac.py", "mm/win.py"]
+    SPEC = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[sdrfx%]")
+
+    def tearDown(self):
+        set_lang("en")
+
+    def test_every_message_has_a_translation_with_the_same_placeholders(self):
+        keys = set()
+        for f in self.FILES:
+            with open(os.path.join(self.ROOT, f), encoding="utf-8") as fh:
+                src = fh.read()
+            keys |= {ast.literal_eval(m) for m in re.findall(r'\btr\(("(?:[^"\\]|\\.)*")\)', src)}
+        self.assertGreater(len(keys), 50)
+        for lang, catalog in CATALOGS.items():
+            self.assertEqual(sorted(k for k in keys if k not in catalog), [], lang)
+            for en, text in catalog.items():
+                self.assertEqual(sorted(self.SPEC.findall(en)), sorted(self.SPEC.findall(text)), (lang, en))
+
+    def test_default_is_english_and_unknown_falls_back(self):
+        self.assertEqual(tr("Connection lost: %s"), "Connection lost: %s")
+        set_lang("vi")
+        self.assertEqual(tr("Connection lost: %s") % "x", "Mất kết nối: x")
+        self.assertEqual(tr("not in the catalog"), "not in the catalog")
+        set_lang("xx")
+        self.assertEqual(get_lang(), "en")
+
+    def test_status_reported_independently_of_language(self):
+        set_lang("vi")
+        port = free_port()
+        states = []
+        a = Session(FakeBackend(1920, 1080), "right", is_server=True, log=quiet)
+        b = Session(FakeBackend(1440, 900), "left", log=quiet)
+        la = Link(a, "server", "127.0.0.1", port, "pw", log=quiet)
+        lb = Link(b, "client", "127.0.0.1", port, "pw", log=quiet)
+        la.status = states.append
+        self.addCleanup(la.close)
+        la.start()
+        lb.start()
+        self.assertTrue(wait_for(lambda: "connected" in states))
+        lb.close()
+        self.assertTrue(wait_for(lambda: "disconnected" in states, 10))
 
 
 if __name__ == "__main__":

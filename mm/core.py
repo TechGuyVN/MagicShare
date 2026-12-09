@@ -12,6 +12,7 @@ ra pixel theo độ phân giải của chính nó.
 import threading
 import time
 
+from .i18n import tr
 from .keys import NAMES
 
 LOCAL, REMOTE, CONTROLLED = "local", "remote", "controlled"
@@ -60,16 +61,14 @@ class Session:
             self._send_fn = send_fn
             self.connected = True
         if self.clipboard and not self.peer_clipboard:
-            self.log("CẢNH BÁO: máy kia đang chạy bản cũ hoặc đã tắt clipboard -> KHÔNG đồng bộ được "
-                     "clipboard. Hãy cập nhật code máy kia (git pull) rồi chạy lại.")
+            self.log(tr("WARNING: the other machine runs an old version or has the clipboard off -> clipboard NOT synced. Update the other machine and restart."))
         elif self.clipboard:
-            self.log("Clipboard dùng chung: bật ở cả hai máy.")
+            self.log(tr("Shared clipboard: on for both machines."))
         if self.keyboard and not self.peer_keyboard:
-            self.log("CẢNH BÁO: máy kia đang chạy bản cũ hoặc đã tắt bàn phím -> KHÔNG chia sẻ được "
-                     "bàn phím. Hãy cập nhật code máy kia (git pull) rồi chạy lại.")
+            self.log(tr("WARNING: the other machine runs an old version or has the keyboard off -> keyboard NOT shared. Update the other machine and restart."))
         elif self.keyboard:
-            self.log("Bàn phím dùng chung: bật ở cả hai máy (phím ăn ở máy đang có chuột).")
-        self.log("Màn hình máy này %dx%d, máy kia %dx%d, tốc độ x%.2f"
+            self.log(tr("Shared keyboard: on for both machines (keys go to the machine that has the mouse)."))
+        self.log(tr("Screen here %dx%d, other machine %dx%d, speed x%.2f")
                  % (r - l, b - t, peer_w, peer_h, self.speed))
 
     def on_disconnected(self):
@@ -103,7 +102,7 @@ class Session:
         try:
             seq = be.clipboard_seq()
         except Exception as e:
-            self.log("Không theo dõi được clipboard: %r" % (e,))
+            self.log(tr("Cannot watch the clipboard: %r") % (e,))
             return
         pending = None
         while not stop.wait(0.4):
@@ -114,19 +113,19 @@ class Session:
                     seq = n
                     if text and text != self._clip:
                         if len(text) > MAX_CLIP:
-                            self.log("Clipboard quá lớn (%d ký tự), không đồng bộ." % len(text))
+                            self.log(tr("Clipboard too large (%d characters), not synced.") % len(text))
                         else:
                             pending = text
                 if pending is not None and self.connected:
                     text, pending = pending, None
                     if not self.peer_clipboard:
-                        self.log("Không gửi clipboard: máy kia chưa hỗ trợ (bản cũ hoặc đã tắt).")
+                        self.log(tr("Clipboard not sent: the other machine does not support it (old version or turned off)."))
                         continue
                     self._clip = text
                     self._send({"t": "clip", "text": text})
-                    self.log("Đã gửi clipboard sang máy kia (%d ký tự)" % len(text))
+                    self.log(tr("Sent clipboard to the other machine (%d characters)") % len(text))
             except Exception as e:
-                self.log("Lỗi clipboard: %r" % (e,))
+                self.log(tr("Clipboard error: %r") % (e,))
 
     # ---------------------------------------- sự kiện từ chuột vật lý (hook)
     # Trả về True nghĩa là "nuốt" sự kiện, không cho hệ điều hành xử lý.
@@ -154,7 +153,7 @@ class Session:
         ratio = _clamp((y - t) / max(1.0, b - t - 1.0), 0.0, 1.0)
         self.backend.grab()
         self._send({"t": "enter", "r": ratio})
-        self.log("-> chuột sang máy kia")
+        self.log(tr("-> mouse moved to the other machine"))
         return True
 
     def on_local_button(self, name, down):
@@ -190,7 +189,7 @@ class Session:
                 return
             self._focus_me = True
         self._send({"t": "focus"})
-        self.log("Bàn phím: ăn ở máy này")
+        self.log(tr("Keyboard: this machine"))
 
     # ------------------------------------------- sự kiện từ bàn phím vật lý
     def _keys_to_peer(self):
@@ -222,9 +221,9 @@ class Session:
     def _set_clipboard(self, text):
         try:
             self.backend.set_clipboard(text)
-            self.log("Đã nhận clipboard từ máy kia (%d ký tự)" % len(text))
+            self.log(tr("Received clipboard from the other machine (%d characters)") % len(text))
         except Exception as e:
-            self.log("Không ghi được clipboard: %r" % (e,))
+            self.log(tr("Cannot write the clipboard: %r") % (e,))
 
     # -------------------------------------------------- thông điệp từ máy kia
     def on_message(self, m):
@@ -258,7 +257,7 @@ class Session:
             self._focus_me = True
             x, y = int(round(self._vx)), int(round(self._vy))
             actions.append(lambda: be.move_to(x, y))
-            self.log("<- chuột từ máy kia sang")
+            self.log(tr("<- mouse arrived from the other machine"))
         elif t == "m":
             if self.state != CONTROLLED:
                 return
@@ -271,7 +270,7 @@ class Session:
                 self.state = LOCAL
                 self._focus_me = False
                 self._send({"t": "leave", "r": ratio})
-                self.log("-> trả chuột về máy kia")
+                self.log(tr("-> mouse returned to the other machine"))
                 return
             self._vx = _clamp(self._vx, l, r - 1)
             self._vy = _clamp(self._vy, top, b - 1)
@@ -303,7 +302,7 @@ class Session:
         elif t == "focus":
             if self.state == LOCAL and self._focus_me:
                 self._focus_me = False
-                self.log("Bàn phím: ăn ở máy kia")
+                self.log(tr("Keyboard: other machine"))
         elif t == "leave":
             if self.state != REMOTE:
                 return
@@ -314,4 +313,4 @@ class Session:
             self._focus_me = True
             pos = (int(x), int(round(y)))
             actions.append(lambda: be.ungrab(pos))
-            self.log("<- chuột quay về máy này")
+            self.log(tr("<- mouse is back on this machine"))

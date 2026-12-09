@@ -17,17 +17,19 @@ import time
 import traceback
 
 from mm.core import Session
+from mm.i18n import LANGS, set_lang, tr
 from mm.net import Link
 from mm.paths import data_dir
 
 DEFAULTS = {"mode": "auto", "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
-            "clipboard": True, "keyboard": True, "ctrl_is_cmd": True}
+            "clipboard": True, "keyboard": True, "ctrl_is_cmd": True, "lang": "en"}
 
 
 LOG_PATH = os.path.join(data_dir(), "magicmouse.log")
 _log_file = None
 
 
+STATUS_PREFIX = "@@status "  # dòng trạng thái gửi cho giao diện
 _log_lock = threading.Lock()
 _log_queue = queue.Queue()
 
@@ -64,25 +66,26 @@ def log(msg):
 def _log_thread_crash(args):
     name = args.thread.name if args.thread else "?"
     detail = "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
-    log("LỖI trong luồng %s:\n%s" % (name, detail))
+    log(tr("ERROR in thread %s:\n%s") % (name, detail))
 
 
 def load_settings():
-    p = argparse.ArgumentParser(description="Dùng chung chuột giữa Windows và macOS.")
+    p = argparse.ArgumentParser(description="Share one mouse, keyboard and clipboard between Windows and macOS.")
     p.add_argument("mode", nargs="?", choices=["auto", "server", "client"],
-                   help="auto (mặc định): máy mở trước làm server, máy mở sau làm client")
-    p.add_argument("host", nargs="?", help="IP của máy kia (bỏ trống = tự dò tìm trong LAN). Riêng chế độ server: IP để lắng nghe")
-    p.add_argument("--side", choices=["left", "right"], help="máy kia nằm bên nào của máy này")
-    p.add_argument("--port", type=int, help="cổng TCP (mặc định 24900)")
-    p.add_argument("--password", help="mật khẩu chung của 2 máy")
-    p.add_argument("--speed", help="hệ số tốc độ con trỏ khi máy này bị điều khiển (số, hoặc 'auto')")
+                   help="auto (default): the first machine started serves, the second joins")
+    p.add_argument("host", nargs="?", help="IP of the other machine (empty = discover on the LAN). Server mode: IP to listen on")
+    p.add_argument("--side", choices=["left", "right"], help="which side of this machine the other one is on")
+    p.add_argument("--port", type=int, help="TCP port (default 24900)")
+    p.add_argument("--password", help="password shared by both machines")
+    p.add_argument("--speed", help="pointer speed factor while this machine is controlled (number, or 'auto')")
     p.add_argument("--no-clipboard", dest="clipboard", action="store_const", const=False,
-                   help="không đồng bộ clipboard giữa 2 máy")
+                   help="do not sync the clipboard")
     p.add_argument("--no-keyboard", dest="keyboard", action="store_const", const=False,
-                   help="không chia sẻ bàn phím")
+                   help="do not share the keyboard")
     p.add_argument("--no-ctrl-cmd", dest="ctrl_is_cmd", action="store_const", const=False,
-                   help="không đổi Ctrl (Windows) <-> Command (Mac)")
-    p.add_argument("--config", default=os.path.join(data_dir(), "config.json"), help="file cấu hình JSON")
+                   help="do not swap Ctrl (Windows) <-> Command (Mac)")
+    p.add_argument("--lang", choices=sorted(LANGS), help="language of messages (default en)")
+    p.add_argument("--config", default=os.path.join(data_dir(), "config.json"), help="JSON config file")
     p.add_argument("--gui", action="store_true", help=argparse.SUPPRESS)  # được giao diện gọi
     a = p.parse_args()
 
@@ -95,15 +98,16 @@ def load_settings():
         if v is not None:
             cfg[k] = v
 
+    set_lang(cfg["lang"])
     if cfg["mode"] not in ("auto", "server", "client"):
-        p.error("chế độ phải là auto, server hoặc client")
+        p.error(tr("mode must be auto, server or client"))
     if cfg["side"] not in ("left", "right"):
         cfg["side"] = "left" if sys.platform == "darwin" else "right"  # mặc định: Mac nằm bên phải Windows
     if cfg["speed"] != "auto":
         try:
             cfg["speed"] = float(cfg["speed"])
         except (TypeError, ValueError):
-            p.error("--speed phải là số hoặc 'auto'")
+            p.error(tr("--speed must be a number or 'auto'"))
     cfg["gui"] = a.gui
     return cfg
 
@@ -124,13 +128,16 @@ def main():
         try:
             from mm.mac import MacBackend as Backend
         except ImportError:
-            sys.exit("Thiếu thư viện. Hãy chạy: pip3 install pyobjc-framework-Quartz")
+            sys.exit(tr("Missing library. Run: pip3 install pyobjc-framework-Quartz"))
     else:
-        sys.exit("Chỉ hỗ trợ Windows và macOS.")
+        sys.exit(tr("Only Windows and macOS are supported."))
 
     backend = Backend(bool(cfg["ctrl_is_cmd"])) if sys.platform == "darwin" else Backend()
     session = Session(backend, cfg["side"], cfg["speed"], is_server=cfg["mode"] == "server", log=log)
     link = Link(session, cfg["mode"], cfg["host"], int(cfg["port"]), cfg["password"], log=log)
+    if cfg["gui"]:
+        # Trạng thái cho giao diện, không phụ thuộc ngôn ngữ của log (chỉ in ra, không ghi file log).
+        link.status = lambda state: _log_queue.put(STATUS_PREFIX + state)
     stop = threading.Event()
     try:
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -149,10 +156,10 @@ def main():
         threading.Thread(target=watch_parent, daemon=True, name="mm-parent").start()
 
     if not cfg["password"]:
-        log("CẢNH BÁO: chưa đặt mật khẩu, bất kỳ ai trong mạng cũng có thể điều khiển chuột máy này.")
-    log("MagicShare (%s) - máy kia ở bên %s, clipboard %s, bàn phím %s. Nhấn Ctrl+C để thoát."
-        % (cfg["mode"], "trái" if cfg["side"] == "left" else "phải",
-           "bật" if cfg["clipboard"] else "tắt", "bật" if cfg["keyboard"] else "tắt"))
+        log(tr("WARNING: no password set; anyone on the network can control this machine's mouse."))
+    log(tr("MagicShare (%s) - other machine on the %s, clipboard %s, keyboard %s. Press Ctrl+C to quit.")
+        % (cfg["mode"], tr(cfg["side"]),
+           tr("on" if cfg["clipboard"] else "off"), tr("on" if cfg["keyboard"] else "off")))
     session.clipboard = bool(cfg["clipboard"])
     session.keyboard = bool(cfg["keyboard"])
     if session.clipboard:
@@ -163,14 +170,14 @@ def main():
     except KeyboardInterrupt:
         pass
     except (OSError, PermissionError) as e:
-        log("LỖI: %s" % e)
+        log(tr("ERROR: %s") % e)
         time.sleep(0.3)  # cho luồng in kịp đưa thông báo ra màn hình
         sys.exit(1)
     finally:
         stop.set()
         link.close()
         session.on_disconnected()
-    log("Đã thoát.")
+    log(tr("Stopped."))
     end = time.time() + 1.0
     while _log_queue.unfinished_tasks and time.time() < end:
         time.sleep(0.02)

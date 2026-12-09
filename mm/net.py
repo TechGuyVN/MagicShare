@@ -15,10 +15,15 @@ import socket
 import threading
 import time
 
+from .i18n import tr
+
 PROTO = 1
 TIMEOUT = 5.0  # không nhận được gì trong ngần này giây thì coi như mất kết nối
 MAX_LINE = 8 * 1024 * 1024  # đủ chỗ cho clipboard lớn
-DISCOVER_ASK, DISCOVER_REPLY = b"MAGICMOUSE?", b"MAGICMOUSE!"
+# Gói dò tìm mang mã HMAC từ mật khẩu chung: chỉ máy cùng mật khẩu mới trả lời nhau, nên
+# nhiều cặp máy (mỗi cặp một mật khẩu) dùng chung một mạng LAN không giẫm chân nhau.
+DISCOVER_ASK, DISCOVER_REPLY = b"MAGICSHARE?", b"MAGICSHARE!"
+DISCOVER_WINDOW = 1.0  # giây gom câu trả lời dò tìm
 
 
 
@@ -51,12 +56,58 @@ def seal(key, text):
 def unseal(key, data):
     raw = base64.b64decode(data)
     if len(raw) < 48:
-        raise ValueError("clipboard hỏng")
+        raise ValueError(tr("corrupt clipboard"))
     nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
     want = hmac.new(_subkey(key, b"mac"), nonce + ct, hashlib.sha256).digest()
     if not hmac.compare_digest(tag, want):
-        raise ValueError("clipboard không xác thực được")
+        raise ValueError(tr("clipboard failed authentication"))
     return _xor_stream(_subkey(key, b"enc"), nonce, ct).decode("utf-8", "replace")
+
+
+def _discover_key(key):
+    return hmac.new(key, b"discover", hashlib.sha256).digest()
+
+
+def discover_ask(key, nonce):
+    mac = hmac.new(_discover_key(key), b"ask|" + nonce.encode(), hashlib.sha256).hexdigest()
+    return DISCOVER_ASK + json.dumps({"n": nonce, "m": mac}).encode()
+
+
+def discover_reply(key, nonce, peer_id):
+    mac = hmac.new(_discover_key(key), ("reply|%s|%s" % (nonce, peer_id)).encode(), hashlib.sha256).hexdigest()
+    return DISCOVER_REPLY + json.dumps({"id": peer_id, "m": mac}).encode()
+
+
+def _parse(data, prefix):
+    if not data.startswith(prefix):
+        return None
+    try:
+        obj = json.loads(data[len(prefix):].decode("ascii"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def check_ask(key, data):
+    """Trả về nonce nếu gói hỏi đến từ máy cùng mật khẩu, ngược lại None."""
+    obj = _parse(data, DISCOVER_ASK)
+    if not obj:
+        return None
+    nonce = str(obj.get("n", ""))
+    if not nonce or not hmac.compare_digest(discover_ask(key, nonce), data):
+        return None
+    return nonce
+
+
+def check_reply(key, nonce, data):
+    """Trả về mã máy nếu câu trả lời hợp lệ cho đúng gói hỏi này, ngược lại None."""
+    obj = _parse(data, DISCOVER_REPLY)
+    if not obj:
+        return None
+    peer_id = str(obj.get("id", ""))
+    if not peer_id or not hmac.compare_digest(discover_reply(key, nonce, peer_id), data):
+        return None
+    return peer_id
 
 
 class _Conn:
@@ -70,15 +121,15 @@ class _Conn:
     def recv(self):
         while b"\n" not in self.buf:
             if len(self.buf) > MAX_LINE:
-                raise ConnectionError("dòng quá dài")
+                raise ConnectionError(tr("line too long"))
             chunk = self.sock.recv(4096)
             if not chunk:
-                raise ConnectionError("máy kia đã đóng kết nối")
+                raise ConnectionError(tr("the other machine closed the connection"))
             self.buf += chunk
         line, self.buf = self.buf.split(b"\n", 1)
         obj = json.loads(line)
         if not isinstance(obj, dict):
-            raise ConnectionError("thông điệp không hợp lệ")
+            raise ConnectionError(tr("invalid message"))
         return obj
 
 
@@ -95,7 +146,11 @@ class Link:
         self._listener = None
         self._ckey = None  # khoá mã hoá clipboard của phiên hiện tại
         self._id = secrets.token_hex(8)  # để phân biệt các máy khi tự chọn vai trò
-        self._serving = False
+        self._serving = False  # đang lắng nghe và sẵn sàng nhận máy kia
+        self._paired = False  # đang có một kết nối đã xác thực
+        self._lock = threading.Lock()
+        self._discover_addr = "255.255.255.255"  # test đổi thành 127.0.0.1
+        self.status = lambda state: None  # báo giao diện: "connected" / "disconnected"
 
     def start(self):
         target = {"server": self._run_server, "client": self._run_client}.get(self.mode, self._run_auto)
@@ -144,33 +199,34 @@ class Link:
                 return self._listen()
             except OSError as e:
                 if not warned:
-                    self.log("Không mở được cổng %d (%s). Có MagicShare khác đang chạy? "
-                             "Sẽ thử lại liên tục ..." % (self.port, e))
+                    self.log(tr("Cannot open port %d (%s). Is another MagicShare running? Retrying ...") % (self.port, e))
                     warned = True
                 self.stop.wait(3)
         return None
 
     def _accept_loop(self, srv, idle=None):
-        """Nhận và phục vụ từng kết nối. idle() được gọi khi rảnh; trả True thì dừng lắng nghe."""
+        """Nhận kết nối, mỗi kết nối bắt tay ở một luồng riêng để máy lạ (sai mật khẩu, treo)
+        không chặn máy đúng cặp. idle() được gọi khi rảnh; trả True thì thôi làm server."""
         while not self.stop.is_set():
             try:
                 sock, addr = srv.accept()
             except socket.timeout:
-                if idle and idle():
-                    return
+                if idle and not self._paired and idle():
+                    with self._lock:
+                        if not self._paired:  # trong lúc dò, chưa có máy nào kịp vào
+                            self._serving = False
+                            return True
                 continue
             except OSError as e:
                 if self.stop.is_set():
-                    return
+                    return False
                 # Lỗi tạm thời (vd. máy kia ngắt trước khi kịp nhận): không được bỏ cuộc.
-                self.log("Lỗi khi nhận kết nối (%s), tiếp tục chờ ..." % e)
+                self.log(tr("Error accepting a connection (%s), still waiting ...") % e)
                 self.stop.wait(0.5)
                 continue
-            self.log("Có kết nối từ %s" % addr[0])
-            try:
-                self._serve(sock, "server")
-            except Exception as e:
-                self.log("Lỗi không mong đợi khi phục vụ kết nối: %r" % (e,))
+            threading.Thread(target=self._serve_safely, args=(sock, "server", addr[0]),
+                             daemon=True, name="mm-conn").start()
+        return False
 
     def _run_server(self):
         srv = self._listen_retry()
@@ -178,24 +234,28 @@ class Link:
             return
         self._listener = srv
         self._serving = True
-        self.log("Đang chờ máy kia kết nối ở cổng %d ..." % self.port)
+        self.log(tr("Waiting for the other machine on port %d ...") % self.port)
         self._accept_loop(srv)
 
     def _run_discovery(self):
-        """Khi đang làm server: trả lời gói dò tìm UDP để máy kia tự tìm ra IP của máy này."""
+        """Khi đang làm server và chưa ghép cặp: trả lời gói dò tìm của máy cùng mật khẩu."""
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             u.bind(("", self.port))
             u.settimeout(1.0)
         except OSError as e:
-            self.log("Không bật được tự dò tìm (%s); máy kia phải nhập IP." % e)
+            u.close()
+            self.log(tr("Could not enable discovery (%s); enter this IP on the other machine.") % e)
             return
         while not self.stop.is_set():
             try:
-                data, addr = u.recvfrom(64)
-                if data == DISCOVER_ASK and self._serving:
-                    u.sendto(DISCOVER_REPLY + self._id.encode(), addr)
+                data, addr = u.recvfrom(512)
+                if not self._serving or self._paired:
+                    continue  # đã có cặp: im lặng để máy khác không tìm đến
+                nonce = check_ask(self.key, data)
+                if nonce:
+                    u.sendto(discover_reply(self.key, nonce, self._id), addr)
             except socket.timeout:
                 continue
             except OSError:
@@ -203,27 +263,42 @@ class Link:
         u.close()
 
     def _discover(self):
-        """Phát gói dò tìm trong mạng LAN. Trả về (IP, mã) của một server khác, hoặc None."""
+        """Phát gói dò tìm trong mạng LAN và gom câu trả lời trong DISCOVER_WINDOW giây.
+
+        Chỉ máy cùng mật khẩu, đang làm server và chưa ghép cặp mới trả lời. Trả về
+        (IP, mã) của máy có mã lớn nhất (để nhiều máy cùng chọn một), hoặc None."""
+        nonce = secrets.token_hex(16)
+        found = {}
         try:
             u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             u.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            u.settimeout(1.0)
             try:
-                u.sendto(DISCOVER_ASK, ("255.255.255.255", self.port))
+                u.sendto(discover_ask(self.key, nonce), (self._discover_addr, self.port))
+                end = time.monotonic() + DISCOVER_WINDOW
                 while True:
-                    data, addr = u.recvfrom(64)
-                    if data.startswith(DISCOVER_REPLY):
-                        peer_id = data[len(DISCOVER_REPLY):].decode("ascii", "replace")
-                        if peer_id != self._id:  # bỏ qua câu trả lời của chính mình
-                            return addr[0], peer_id
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        break
+                    u.settimeout(left)
+                    try:
+                        data, addr = u.recvfrom(512)
+                    except socket.timeout:
+                        break
+                    peer_id = check_reply(self.key, nonce, data)
+                    if peer_id and peer_id != self._id:  # bỏ qua câu trả lời của chính mình
+                        found[peer_id] = addr[0]
             finally:
                 u.close()
         except OSError:
+            pass
+        if not found:
             return None
+        best = max(found)
+        return found[best], best
 
     def _connect_to_server(self, fixed):
         """Thử IP đã cấu hình trước, rồi tự dò tìm. Trả về (socket, None) hoặc (None, lý do)."""
-        err = "không tìm thấy server trong mạng LAN"
+        err = tr("no server found on the LAN")
         for find in ((lambda: fixed), (lambda: (self._discover() or (None,))[0])):
             host = find()
             if not host:
@@ -241,16 +316,13 @@ class Link:
             sock, info = self._connect_to_server(fixed)
             if sock is None:
                 if not warned:
-                    self.log("Chưa kết nối được (%s), sẽ thử lại liên tục ..." % info)
+                    self.log(tr("Could not connect yet (%s), retrying ...") % info)
                     warned = True
                 self.stop.wait(2)
                 continue
             warned = False
-            self.log("Đã tìm thấy server ở %s" % info)
-            try:
-                self._serve(sock, "client")
-            except Exception as e:
-                self.log("Lỗi không mong đợi trong kết nối: %r" % (e,))
+            self.log(tr("Found server at %s") % info)
+            self._serve_safely(sock, "client", info)
             self.stop.wait(2)
 
     def _run_auto(self):
@@ -259,8 +331,8 @@ class Link:
         while not self.stop.is_set():
             sock, info = self._connect_to_server(fixed)
             if sock is not None:
-                self.log("Máy kia đang chạy ở %s -> máy này làm client" % info)
-                self._serve_safely(sock, "client")
+                self.log(tr("Other machine is running at %s -> this machine is the client") % info)
+                self._serve_safely(sock, "client", info)
                 self.stop.wait(1)
                 continue
             srv = self._listen_retry()
@@ -268,7 +340,7 @@ class Link:
                 return
             self._listener = srv
             self._serving = True
-            self.log("Chưa thấy máy kia chạy -> máy này làm server, chờ ở cổng %d ..." % self.port)
+            self.log(tr("Other machine not found -> this machine is the server, waiting on port %d ...") % self.port)
             handover = []
             next_probe = [time.monotonic() + random.uniform(2.0, 4.0)]
 
@@ -277,6 +349,11 @@ class Link:
                 if time.monotonic() < next_probe[0]:
                     return False
                 next_probe[0] = time.monotonic() + random.uniform(2.0, 4.0)
+                while handover:  # kết nối chuyển vai của lần trước không được dùng
+                    try:
+                        handover.pop().close()
+                    except OSError:
+                        pass
                 other = self._discover()
                 if other and other[1] > self._id:  # máy có mã lớn hơn giữ vai server
                     return True
@@ -288,24 +365,27 @@ class Link:
                         pass
                 return False
 
-            self._accept_loop(srv, idle)
+            switched = self._accept_loop(srv, idle)
             self._serving = False
             self._listener = None
             try:
                 srv.close()
             except OSError:
                 pass
-            if handover and not self.stop.is_set():
-                self.log("Máy kia cũng đang làm server ở %s -> máy này chuyển sang làm client" % fixed)
-                self._serve_safely(handover[0], "client")
-            elif not self.stop.is_set():
-                self.log("Phát hiện server khác trong mạng -> máy này chuyển sang làm client")
+            if not switched or self.stop.is_set():
+                for h in handover:
+                    h.close()
+            elif handover:
+                self.log(tr("Other machine is also a server at %s -> this machine switches to client") % fixed)
+                self._serve_safely(handover[0], "client", fixed)
+            else:
+                self.log(tr("Another server found on the network -> this machine switches to client"))
 
-    def _serve_safely(self, sock, role):
+    def _serve_safely(self, sock, role, peer=None):
         try:
-            self._serve(sock, role)
+            self._serve(sock, role, peer)
         except Exception as e:
-            self.log("Lỗi không mong đợi trong kết nối: %r" % (e,))
+            self.log(tr("Unexpected connection error: %r") % (e,))
 
     def _mac(self, role, a, b):
         return hmac.new(self.key, ("%s:%s:%s" % (role, a, b)).encode(), hashlib.sha256).hexdigest()
@@ -318,7 +398,7 @@ class Link:
                 "kbd": bool(self.session.keyboard), "side": self.session.side})
         hello = c.recv()
         if hello.get("t") != "hello" or hello.get("v") != PROTO:
-            raise ConnectionError("máy kia không dùng cùng phiên bản MagicShare")
+            raise ConnectionError(tr("the other machine runs a different MagicShare version"))
         peer_nonce = str(hello.get("nonce", ""))
         me, peer = ("server", "client") if role == "server" else ("client", "server")
         mine = {"t": "auth", "mac": self._mac(me, nonce, peer_nonce)}
@@ -328,34 +408,58 @@ class Link:
         auth = c.recv()
         want = self._mac(peer, peer_nonce, nonce)
         if auth.get("t") != "auth" or not hmac.compare_digest(str(auth.get("mac", "")), want):
-            raise ConnectionError("sai mật khẩu")
+            raise ConnectionError(tr("wrong password"))
         if role == "server":
             c.send(mine)
         salt = "|".join(sorted((nonce, peer_nonce))).encode()
-        self._ckey = hashlib.pbkdf2_hmac("sha256", self.key, salt, 50000)
+        return hello, hashlib.pbkdf2_hmac("sha256", self.key, salt, 50000)
+
+    def _claim(self, role):
+        """Giữ chỗ cho kết nối vừa xác thực xong. Mỗi lúc chỉ một kết nối được dùng."""
+        with self._lock:
+            if self._paired or (role == "server" and not self._serving):
+                return False
+            self._paired = True
+            return True
+
+    def _apply_hello(self, hello, role):
+        self.session.is_server = role == "server"
         self.session.peer_clipboard = bool(hello.get("clip"))
         self.session.peer_keyboard = bool(hello.get("kbd"))
         if role == "client" and hello.get("side") == self.session.side:
             # Hai máy chọn cùng một bên thì không thể đúng; client tự lấy bên ngược lại.
             self.session.side = "left" if self.session.side == "right" else "right"
-            self.log("Hai máy đặt cùng một bên -> máy này tự đổi: máy kia nằm bên %s"
-                     % ("trái" if self.session.side == "left" else "phải"))
+            self.log(tr("Both machines chose the same side -> switched here: other machine is on the %s")
+                     % tr(self.session.side))
         return int(hello.get("w", 0)), int(hello.get("h", 0))
 
-    def _serve(self, sock, role):
+    def _serve(self, sock, role, peer=None):
         q = queue.Queue()
-        up = False
+        claimed = up = False
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             sock.settimeout(TIMEOUT)
             c = _Conn(sock)
-            self.session.is_server = role == "server"
-            pw, ph = self._handshake(c, role)
+            try:
+                hello, ckey = self._handshake(c, role)
+            except (OSError, ValueError, ConnectionError) as e:
+                if role == "server":
+                    self.log(tr("Rejected connection from %s: %s") % (peer, e or type(e).__name__))
+                    return
+                raise
+            if not self._claim(role):
+                if role == "server":
+                    self.log(tr("Rejected connection from %s: already connected") % peer)
+                return
+            claimed = True
+            pw, ph = self._apply_hello(hello, role)
+            self._ckey = ckey
             self._q = q
             threading.Thread(target=self._writer, args=(c, q), daemon=True, name="mm-send").start()
             self.session.on_connected(self.send, pw, ph)
             up = True
-            self.log("Đã kết nối.")
+            self.status("connected")
+            self.log(tr("Connected%s.") % (tr(" to %s") % peer if peer else ""))
             while not self.stop.is_set():
                 m = c.recv()
                 t = m.get("t")
@@ -364,12 +468,16 @@ class Link:
                 if t != "p":
                     self.session.on_message(m)
         except (OSError, ValueError, ConnectionError) as e:
-            self.log("Mất kết nối: %s" % (e or type(e).__name__))
+            self.log((tr("Connection lost: %s") if up else tr("Could not connect: %s")) % (e or type(e).__name__))
         finally:
-            self._q = None
-            q.put(None)
-            if up:
-                self.session.on_disconnected()
+            if claimed:
+                self._q = None
+                q.put(None)
+                if up:
+                    self.session.on_disconnected()
+                    self.status("disconnected")
+                with self._lock:
+                    self._paired = False
             try:
                 sock.close()
             except OSError:

@@ -22,14 +22,16 @@ Nhấp đôi file khởi động trên mỗi máy:
 - **Windows:** `start-windows.bat`
 - **macOS:** `start-mac.command` (lần đầu tự cài thư viện, cần mạng). Nếu file không chạy được, mở Terminal trong thư mục này và gõ `chmod +x start-mac.command`. Sau đó cấp quyền cho Terminal tại *System Settings > Privacy & Security > Accessibility* và *Input Monitoring*.
 
-Trong cửa sổ MagicShare, nhập cùng một **Mật khẩu chung** trên cả hai máy rồi bấm **Bắt đầu**. Không cần chọn vai trò:
+Trong cửa sổ MagicShare, nhập cùng một **Shared password** trên cả hai máy rồi bấm **Start**. Không cần chọn vai trò:
 
 - **Vai trò tự động (mặc định):** máy mở trước làm server, máy mở sau tự tìm thấy nó trong mạng LAN và làm client. Nếu hai máy mở cùng lúc và cùng thành server, sau vài giây một máy tự nhường.
-- **IP máy kia:** không bắt buộc. Chỉ cần nhập (trên một trong hai máy) nếu mạng chặn dò tìm tự động và hai máy không tìm thấy nhau. IP của mỗi máy hiện ở dòng đầu cửa sổ.
-- **Máy kia nằm bên:** mặc định Mac nằm bên phải Windows. Nếu thực tế ngược lại, đổi trên cả hai máy; nếu hai máy lỡ đặt cùng một bên, máy client tự lấy bên ngược lại.
-- Vẫn có thể ép vai trò Server hoặc Client nếu muốn.
+- **Nhiều cặp máy trong cùng mạng LAN:** mỗi cặp đặt một mật khẩu riêng. Máy chỉ dò thấy và chỉ trả lời máy dùng cùng mật khẩu, nên các cặp không nhận nhầm nhau. Máy đã ghép cặp thì ngừng trả lời dò tìm và từ chối máy thứ ba, kể cả khi máy đó dùng cùng mật khẩu. Cả hai máy phải chạy bản mới thì mới dò thấy nhau.
+- **Other machine IP:** không bắt buộc. Chỉ cần nhập (trên một trong hai máy) nếu mạng chặn dò tìm tự động và hai máy không tìm thấy nhau. IP của mỗi máy hiện ở dòng đầu cửa sổ.
+- **Other machine is on the:** mặc định Mac nằm bên phải Windows. Nếu thực tế ngược lại, đổi trên cả hai máy; nếu hai máy lỡ đặt cùng một bên, máy client tự lấy bên ngược lại.
 
-Chấm tròn cạnh nút cho biết trạng thái: xám = đã dừng, vàng = đang chạy nhưng chưa kết nối, xanh = đã kết nối, đỏ = dừng do lỗi. Bật/tắt tính năng khi đang chạy sẽ tự khởi động lại kết nối để áp dụng. Thiết lập được lưu vào `config.json`; tick **Tự bắt đầu khi mở app** để lần sau mở lên là chạy luôn.
+**Ngôn ngữ:** mặc định tiếng Anh. Bấm nút **Language** ở góc trên bên phải cửa sổ để chọn ngôn ngữ khác (hiện có English, Tiếng Việt); đổi xong áp dụng ngay và được lưu lại. Thêm ngôn ngữ mới trong `mm/i18n.py`.
+
+Chấm tròn cạnh nút cho biết trạng thái: xám = đã dừng, vàng = đang chạy nhưng chưa kết nối, xanh = đã kết nối, đỏ = dừng do lỗi. Bật/tắt tính năng khi đang chạy sẽ tự khởi động lại kết nối để áp dụng. Thiết lập được lưu vào `config.json`; tick **Start automatically when the app opens** để lần sau mở lên là chạy luôn.
 
 ## Chạy bằng dòng lệnh
 
@@ -76,6 +78,7 @@ Giao diện tự lưu thiết lập vào `config.json`. Khi chạy bằng dòng 
 | `ctrl_is_cmd` | chỉ có tác dụng trên Mac: Ctrl của Windows = Command của Mac | `true` |
 | `clipboard` | đồng bộ clipboard chữ giữa hai máy | `true` |
 | `speed` | hệ số tốc độ con trỏ khi máy này bị điều khiển; `"auto"` = theo tỉ lệ chiều cao hai màn hình | `1.0` |
+| `lang` | ngôn ngữ của giao diện và log: `en` (tiếng Anh) hoặc `vi` (tiếng Việt). Dòng lệnh: `--lang vi` | `en` |
 
 ## Cách xử lý độ phân giải
 

@@ -24,7 +24,7 @@ def main():
     try:
         import PyInstaller.__main__ as pyinstaller
     except ImportError:
-        sys.exit("Thiếu PyInstaller. Hãy chạy: python -m pip install pyinstaller")
+        sys.exit("PyInstaller is missing. Run: python -m pip install pyinstaller")
 
     os.chdir(HERE)
     old_exe = os.path.join(HERE, "dist", NAME + ".exe")
@@ -32,8 +32,8 @@ def main():
         try:
             os.remove(old_exe)
         except OSError:
-            sys.exit("Không ghi đè được %s vì MagicShare đang chạy. "
-                     "Hãy đóng cửa sổ MagicShare rồi build lại." % old_exe)
+            sys.exit("Cannot overwrite %s because MagicShare is running. "
+                     "Close the MagicShare window and build again." % old_exe)
     for stale in ("build", "dist"):
         shutil.rmtree(os.path.join(HERE, stale), ignore_errors=True)
 
@@ -50,16 +50,16 @@ def main():
                  "--exclude-module", "mm.win"]
         product = os.path.join(HERE, "dist", NAME + ".app")
     else:
-        sys.exit("Chỉ build được trên Windows và macOS.")
+        sys.exit("Builds only on Windows and macOS.")
 
     pyinstaller.run(args)
 
     if not os.path.exists(product):
-        sys.exit("Build thất bại: không thấy %s" % product)
-    print("\nXONG: %s" % product)
+        sys.exit("Build failed: %s not found" % product)
+    print("\nDONE: %s" % product)
     if sys.platform == "darwin":
-        print("Lần đầu chạy, cấp quyền cho MagicShare tại System Settings > Privacy & Security >\n"
-              "Accessibility và Input Monitoring. Mỗi lần build lại phải cấp quyền lại.")
+        print("On first run, allow MagicShare in System Settings > Privacy & Security >\n"
+              "Accessibility and Input Monitoring. Every rebuild needs the permissions again.")
 
 
 if __name__ == "__main__":

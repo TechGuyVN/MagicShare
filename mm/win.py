@@ -3,6 +3,7 @@ import ctypes
 import time
 from ctypes import wintypes
 
+from .i18n import tr
 from .keys import NAME_TO_WIN, WIN_TO_NAME
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -147,7 +148,7 @@ class WinBackend:
         # Trình quản lý mật khẩu đánh dấu dữ liệu nhạy cảm bằng định dạng này: không đồng bộ.
         secret = user32.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
         if not self._open_clipboard(None):
-            raise OSError("clipboard đang bị app khác chiếm")
+            raise OSError(tr("clipboard is busy in another app"))
         try:
             if secret and user32.IsClipboardFormatAvailable(secret):
                 return None
@@ -170,18 +171,18 @@ class WinBackend:
         hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
         try:
             if not self._open_clipboard(hwnd):
-                raise OSError("clipboard đang bị app khác chiếm")
+                raise OSError(tr("clipboard is busy in another app"))
             try:
                 user32.EmptyClipboard()
                 h = kernel32.GlobalAlloc(0x0002, len(data))
                 p = kernel32.GlobalLock(h) if h else None
                 if not p:
-                    raise OSError("không cấp phát được bộ nhớ cho clipboard")
+                    raise OSError(tr("could not allocate clipboard memory"))
                 ctypes.memmove(p, data, len(data))
                 kernel32.GlobalUnlock(h)
                 if not user32.SetClipboardData(CF_UNICODETEXT, h):
                     kernel32.GlobalFree(h)
-                    raise OSError("SetClipboardData thất bại (mã lỗi %d)" % ctypes.get_last_error())
+                    raise OSError(tr("SetClipboardData failed (error %d)") % ctypes.get_last_error())
             finally:
                 user32.CloseClipboard()
         finally:
@@ -248,7 +249,7 @@ class WinBackend:
                     if self._dispatch(wparam, d):
                         return 1
                 except Exception as e:  # không bao giờ để lỗi làm treo chuột
-                    self._session.log("Lỗi hook: %r" % (e,))
+                    self._session.log(tr("Hook error: %r") % (e,))
         return user32.CallNextHookEx(None, code, wparam, lparam)
 
     def _dispatch(self, msg, d):
@@ -278,7 +279,7 @@ class WinBackend:
                     if self._dispatch_key(d):
                         return 1
                 except Exception as e:  # không bao giờ để lỗi làm treo bàn phím
-                    self._session.log("Lỗi hook bàn phím: %r" % (e,))
+                    self._session.log(tr("Keyboard hook error: %r") % (e,))
         return user32.CallNextHookEx(None, code, wparam, lparam)
 
     def _dispatch_key(self, d):
@@ -307,11 +308,11 @@ class WinBackend:
         hmod = kernel32.GetModuleHandleW(None)
         self._hook = user32.SetWindowsHookExW(14, self._proc, hmod, 0)
         if not self._hook:
-            raise OSError("Không cài được hook chuột (mã lỗi %d)" % ctypes.get_last_error())
+            raise OSError(tr("Could not install the mouse hook (error %d)") % ctypes.get_last_error())
         if session.keyboard:
             self._khook = user32.SetWindowsHookExW(13, self._kproc, hmod, 0)
             if not self._khook:
-                session.log("Không cài được hook bàn phím (mã lỗi %d)" % ctypes.get_last_error())
+                session.log(tr("Could not install the keyboard hook (error %d)") % ctypes.get_last_error())
         msg = wintypes.MSG()
         try:
             while not stop.is_set():

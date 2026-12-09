@@ -1,6 +1,6 @@
 @echo off
 rem === MagicShare - mo giao dien tren Windows. Nhap doi chuot de chay. ===
-rem Moi thiet lap (vai tro, mat khau, tinh nang...) chinh trong cua so giao dien.
+rem Moi thiet lap (mat khau, tinh nang...) chinh trong cua so giao dien.
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -10,7 +10,7 @@ if errorlevel 1 goto try_py
 set "PY="
 for /f "delims=" %%i in ('uv python find 3.12 2^>nul') do set "PY=%%i"
 if not defined PY (
-    echo Dang tai Python lan dau, vui long cho...
+    echo Downloading Python for the first time, please wait...
     uv python install 3.12
     for /f "delims=" %%i in ('uv python find 3.12 2^>nul') do set "PY=%%i"
 )
@@ -31,6 +31,6 @@ if not errorlevel 1 (
     start "" pythonw magicmouse_gui.py
     goto :eof
 )
-echo Khong tim thay Python. Hay cai Python 3 tu https://www.python.org/downloads/ roi chay lai.
+echo Python not found. Install Python 3 from https://www.python.org/downloads/ and try again.
 echo.
 pause

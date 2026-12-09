@@ -8,6 +8,7 @@ import time
 
 import Quartz as Q
 
+from .i18n import tr
 from .keys import mac_tables
 
 try:
@@ -39,8 +40,8 @@ ALL_MODS = 0x20000 | 0x40000 | 0x80000 | 0x100000
 LINES_PER_NOTCH = 3.0  # 1 nấc cuộn trên Windows ~ 3 dòng
 PIXELS_PER_LINE = 10.0
 
-PERMISSION_HELP = (
-    "Chưa có quyền điều khiển chuột/bàn phím. Hãy bật MagicShare (hoặc Terminal / app đang chạy lệnh này) tại:\n"
+PERMISSION_HELP = (  # khoá dịch là chính chuỗi này
+    "No permission to control the mouse/keyboard. Turn on MagicShare (or Terminal / the app running this command) in:\n"
     "  System Settings > Privacy & Security > Accessibility\n"
     "  System Settings > Privacy & Security > Input Monitoring")
 
@@ -67,8 +68,8 @@ def request_permissions(log):
         request()  # thêm app vào danh sách trong System Settings và hiện hộp thoại (lần đầu)
     missing = missing_permissions()
     if missing:
-        log("Đang xin quyền: %s.\n%s\nApp sẽ tự chạy tiếp khi được cấp quyền."
-            % (", ".join(m[0] for m in missing), PERMISSION_HELP))
+        log(tr("Requesting permission: %s.\n%s\nThe app continues automatically once access is granted.")
+            % (", ".join(m[0] for m in missing), tr(PERMISSION_HELP)))
         try:
             subprocess.Popen(["open", SETTINGS_URL + missing[0][3]],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -116,7 +117,7 @@ class MacBackend:
     # -------------------------------------------------------------- clipboard
     def clipboard_seq(self):
         if NSPasteboard is None:
-            raise RuntimeError("thiếu AppKit (pip3 install pyobjc-framework-Cocoa)")
+            raise RuntimeError(tr("AppKit is missing (pip3 install pyobjc-framework-Cocoa)"))
         return NSPasteboard.generalPasteboard().changeCount()
 
     def get_clipboard(self):
@@ -277,7 +278,7 @@ class MacBackend:
                 swallow = s.on_local_scroll(-dx / LINES_PER_NOTCH, dy / LINES_PER_NOTCH)
             return None if swallow else event
         except Exception as e:  # không bao giờ để lỗi làm treo chuột
-            self._session.log("Lỗi event tap: %r" % (e,))
+            self._session.log(tr("Event tap error: %r") % (e,))
             return event
 
     def _create_tap(self, mask, stop):
@@ -289,15 +290,14 @@ class MacBackend:
                                          Q.kCGEventTapOptionDefault, mask, self._on_event, None)
                 if tap is not None:
                     if asked:
-                        self._session.log("Đã có quyền, bắt đầu chạy.")
+                        self._session.log(tr("Permission granted, starting."))
                     return tap
             if not asked:
                 asked = True
                 if not request_permissions(self._session.log):
                     # Quyền đã báo là có nhưng vẫn không tạo được tap: thường do macOS
                     # chỉ áp dụng Input Monitoring sau khi mở lại app.
-                    self._session.log("Đã cấp quyền nhưng macOS chưa áp dụng. Nếu chờ lâu không chạy, "
-                                      "hãy tắt hẳn rồi mở lại app (hoặc Terminal).")
+                    self._session.log(tr("Permission granted but macOS has not applied it yet. If nothing happens, quit and reopen the app (or Terminal)."))
             stop.wait(PERMISSION_POLL)
         return None
 

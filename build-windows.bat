@@ -14,12 +14,12 @@ if not errorlevel 1 (
     py -3 build.py
     goto done
 )
-echo Khong tim thay uv hoac Python. Hay cai Python 3 tu https://www.python.org/downloads/ roi chay lai.
+echo uv or Python not found. Install Python 3 from https://www.python.org/downloads/ and try again.
 
 :done
 echo.
 if exist dist\MagicShare.exe (
-    echo Da tao: %~dp0dist\MagicShare.exe
+    echo Built: %~dp0dist\MagicShare.exe
     explorer /select,"%~dp0dist\MagicShare.exe"
 )
 pause

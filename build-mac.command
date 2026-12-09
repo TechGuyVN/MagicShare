@@ -5,24 +5,24 @@ cd "$(dirname "$0")" || exit 1
 
 fail() {
     echo "$1"
-    read -r -p "Nhấn Enter để đóng..."
+    read -r -p "Press Enter to close..."
     exit 1
 }
 
 command -v python3 >/dev/null 2>&1 \
-    || fail "Chưa có Python 3. Hãy cài từ https://www.python.org/downloads/ rồi chạy lại."
+    || fail "Python 3 not found. Install it from https://www.python.org/downloads/ and try again."
 python3 -c "import tkinter" >/dev/null 2>&1 \
-    || fail "Python này thiếu tkinter (cần cho giao diện). Cài Python từ https://www.python.org/downloads/ hoặc chạy: brew install python-tk"
+    || fail "This Python has no tkinter (needed for the window). Install Python from https://www.python.org/downloads/ or run: brew install python-tk"
 
-echo "Đang chuẩn bị môi trường build (cần mạng)..."
+echo "Preparing the build environment (needs network)..."
 if [ ! -x .venv/bin/python ]; then
-    python3 -m venv .venv || fail "Không tạo được môi trường Python."
+    python3 -m venv .venv || fail "Could not create the Python environment."
 fi
 .venv/bin/python -m pip install --quiet --upgrade pip \
     && .venv/bin/python -m pip install --quiet -r requirements.txt pyinstaller \
-    || fail "Cài thư viện thất bại. Kiểm tra kết nối mạng rồi chạy lại."
+    || fail "Installing libraries failed. Check your network connection and try again."
 
-.venv/bin/python build.py || fail "Build thất bại (xem thông báo phía trên)."
+.venv/bin/python build.py || fail "Build failed (see the messages above)."
 
 open dist
-read -r -p "Nhấn Enter để đóng..."
+read -r -p "Press Enter to close..."
