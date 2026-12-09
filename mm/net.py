@@ -26,6 +26,7 @@ PROTO = 1
 TIMEOUT = 5.0  # không nhận được gì trong ngần này giây thì coi như mất kết nối
 MAX_LINE = 8 * 1024 * 1024  # đủ chỗ cho clipboard lớn
 CHUNK = 128 * 1024  # hình/file được chia thành từng mảnh cỡ này, gửi xen giữa các sự kiện chuột
+AUDIO_BACKLOG = 25  # số thông điệp chờ gửi tối đa trước khi bỏ gói âm thanh
 MAX_BLOB = 400 * 1024 * 1024  # dung lượng tối đa của một lần gửi hình/file (đã mã hoá)
 # Gói dò tìm mang mã HMAC từ mật khẩu chung: chỉ máy cùng mật khẩu mới trả lời nhau, nên
 # nhiều cặp máy (mỗi cặp một mật khẩu) dùng chung một mạng LAN không giẫm chân nhau.
@@ -259,7 +260,12 @@ class Link:
             self._bulk.extend(items)
             q.put({"t": "_wake"})
             return
-        if msg.get("t") == "clip":
+        if msg.get("t") == "a":
+            # Âm thanh: mạng nghẽn thì bỏ gói (trễ còn tệ hơn mất vài chục ms tiếng).
+            if q.qsize() > AUDIO_BACKLOG:
+                return
+            msg = {"t": "a", "d": base64.b64encode(seal_bytes(self._ckey, msg["pcm"])).decode("ascii")}
+        elif msg.get("t") == "clip":
             msg = {"t": "clip", "d": seal(self._ckey, msg["text"])}
         q.put(msg)
 
@@ -518,7 +524,8 @@ class Link:
         nonce = secrets.token_hex(16)
         c.send({"t": "hello", "v": PROTO, "nonce": nonce, "w": int(r - l), "h": int(b - t),
                 "clip": bool(self.session.clipboard), "clipx": bool(self.session.clipboard),
-                "kbd": bool(self.session.keyboard), "side": self.session.side})
+                "kbd": bool(self.session.keyboard), "snd": self.session.can_play_sound(),
+                "side": self.session.side})
         hello = c.recv()
         if hello.get("t") != "hello" or hello.get("v") != PROTO:
             raise ConnectionError(tr("the other machine runs a different MagicShare version"))
@@ -550,6 +557,7 @@ class Link:
         self.session.peer_clipboard = bool(hello.get("clip"))
         self.session.peer_clipx = bool(hello.get("clipx"))
         self.session.peer_keyboard = bool(hello.get("kbd"))
+        self.session.peer_sound = bool(hello.get("snd"))
         if role == "client" and hello.get("side") == self.session.side:
             # Hai máy chọn cùng một bên thì không thể đúng; client tự lấy bên ngược lại.
             self.session.side = "left" if self.session.side == "right" else "right"
@@ -595,6 +603,12 @@ class Link:
                     except (ValueError, zlib.error) as e:
                         self._rx = None
                         self.log(tr("Clipboard error: %r") % (e,))
+                    continue
+                if t == "a":
+                    try:
+                        self.session.on_audio(unseal_bytes(self._ckey, base64.b64decode(str(m.get("d", "")))))
+                    except ValueError:
+                        pass
                     continue
                 if t == "clip":
                     m = {"t": "clip", "text": unseal(self._ckey, str(m.get("d", "")))}

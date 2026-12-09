@@ -41,6 +41,9 @@ def mac_finish_bundle(app, identity):
     info["NSLocalNetworkUsageDescription"] = (
         "MagicShare finds and connects to your other computer on the local network "
         "to share the mouse, keyboard and clipboard.")
+    # Quyền "System Audio Recording" (macOS 14.2+) để chuyển âm thanh của máy này sang máy kia.
+    info["NSAudioCaptureUsageDescription"] = (
+        "MagicShare sends this Mac's sound to your other computer when \"Share sound\" is on.")
     with open(path, "wb") as f:
         plistlib.dump(info, f)
     subprocess.run(["codesign", "--force", "--sign", identity or "-", app], check=True,
@@ -86,7 +89,8 @@ def main():
             "--specpath", "build", "--paths", HERE]
     if sys.platform == "win32":
         # Một file .exe duy nhất.
-        args += ["--onefile", "--hidden-import", "mm.win", "--exclude-module", "mm.mac"]
+        args += ["--onefile", "--hidden-import", "mm.win", "--hidden-import", "mm.audio_win",
+                 "--exclude-module", "mm.mac", "--exclude-module", "mm.audio_mac"]
         product = os.path.join(HERE, "dist", NAME + ".exe")
     elif sys.platform == "darwin":
         # Một gói .app (bên trong là thư mục; PyInstaller không khuyên dùng onefile cho .app).
@@ -94,8 +98,9 @@ def main():
         if identity:
             args += ["--codesign-identity", identity]
         args += ["--osx-bundle-identifier", BUNDLE_ID,
-                 "--hidden-import", "mm.mac", "--hidden-import", "Quartz", "--hidden-import", "AppKit",
-                 "--exclude-module", "mm.win"]
+                 "--hidden-import", "mm.mac", "--hidden-import", "mm.audio_mac",
+                 "--hidden-import", "Quartz", "--hidden-import", "AppKit",
+                 "--exclude-module", "mm.win", "--exclude-module", "mm.audio_win"]
         product = os.path.join(HERE, "dist", NAME + ".app")
     else:
         sys.exit("Builds only on Windows and macOS.")

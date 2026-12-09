@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mm.i18n import CATALOGS, LANGS, get_lang, set_lang, tr  # noqa: E402
 from mm.core import CONTROLLED, LOCAL, REMOTE, Session  # noqa: E402
-from mm import clipfmt  # noqa: E402
+from mm import audio, clipfmt  # noqa: E402
 from mm.net import Link, seal_bytes, unseal_bytes, check_ask, check_reply, discover_ask, discover_reply, seal, unseal  # noqa: E402
 
 
@@ -652,9 +652,109 @@ class ClipFormatTest(unittest.TestCase):
             unseal_bytes(key, bytes(bad))
 
 
+class FakeOutput:
+    instances = []
+
+    def __init__(self):
+        self.jitter = None
+        self.stopped = False
+        FakeOutput.instances.append(self)
+
+    def format(self):
+        return "f32", 2, 44100
+
+    def start(self, jitter):
+        self.jitter = jitter
+
+    def stop(self):
+        self.stopped = True
+
+
+class FakeCapture:
+    def __init__(self, on_pcm, log=print):
+        self.on_pcm = on_pcm
+        self.stopped = threading.Event()
+
+    def start(self):
+        def run():
+            tone = struct.pack("<%dh" % (2 * audio.PACKET_FRAMES), *([1000, -1000] * audio.PACKET_FRAMES))
+            while not self.stopped.wait(0.02):
+                self.on_pcm(tone)
+        threading.Thread(target=run, daemon=True).start()
+
+    def stop(self):
+        self.stopped.set()
+
+
+class AudioFormatTest(unittest.TestCase):
+    def test_encoder_resamples_and_packs_20ms_packets(self):
+        enc = audio.Encoder("f32", 1, 44100)  # micro 1 kênh, 44.1 kHz
+        out = []
+        for _ in range(10):  # 10 x 441 khung = 0.1 giây
+            out += enc.feed(struct.pack("<441f", *([0.5] * 441)))
+        self.assertEqual(len(out), 5)  # 0.1 giây ở 48 kHz = 5 gói 20 ms
+        self.assertTrue(all(len(p) == audio.PACKET for p in out))
+        vals = struct.unpack("<%dh" % (audio.PACKET // 2), out[-1])
+        self.assertTrue(all(abs(v - 16383) <= 1 for v in vals), vals[:6])
+
+    def test_decoder_to_device_format(self):
+        pcm = struct.pack("<4h", 16384, -16384, 32767, -32768)
+        self.assertEqual(audio.Decoder("i16", 2, 48000)(pcm), pcm)
+        f = struct.unpack("<8f", audio.Decoder("f32", 4, 48000)(pcm))
+        self.assertEqual(f, (0.5, -0.5, 0.0, 0.0, 32767 / 32768.0, -1.0, 0.0, 0.0))
+
+    def test_jitter_buffer_primes_and_caps_latency(self):
+        jb = audio.JitterBuffer(4, 1000, target=0.01, limit=0.05)  # 10 khung / tối đa 50 khung
+        jb.push(b"\1" * 20)
+        self.assertEqual(jb.pull(8), bytes(8))  # chưa đủ 10 khung: phát im lặng
+        jb.push(b"\2" * 20)
+        self.assertEqual(jb.pull(8), b"\1" * 8)
+        jb.push(b"\3" * 400)  # dồn quá nhiều: chỉ giữ lại mức mục tiêu
+        self.assertEqual(jb.level(), 40)
+        self.assertEqual(jb.pull(40), b"\3" * 40)
+        self.assertEqual(jb.pull(4), bytes(4))  # cạn: bù im lặng và chờ gom lại
+
+
+class SoundTest(unittest.TestCase):
+    def start(self, a_audio, b_audio):
+        port = free_port()
+        FakeOutput.instances = []
+        a = Session(FakeBackend(1920, 1080), "right", is_server=True, log=quiet)
+        b = Session(FakeBackend(1440, 900), "left", log=quiet)
+        a.audio, b.audio = a_audio, b_audio
+        a.sound = True
+        la = Link(a, "server", "127.0.0.1", port, "pw", log=quiet)
+        lb = Link(b, "client", "127.0.0.1", port, "pw", log=quiet)
+        la.start()
+        lb.start()
+        self.addCleanup(la.close)
+        self.addCleanup(lb.close)
+        self.assertTrue(wait_for(lambda: a.connected and b.connected))
+        return a, b, la, lb
+
+    def test_sound_moves_to_the_other_machine(self):
+        a, b, la, lb = self.start((FakeCapture, None), (None, FakeOutput))
+        self.assertTrue(wait_for(lambda: FakeOutput.instances and FakeOutput.instances[0].jitter
+                                 and FakeOutput.instances[0].jitter.level() > 0))
+        out = FakeOutput.instances[0]
+        with out.jitter.lock:
+            data = bytes(out.jitter.buf)
+        vals = [v for v in struct.unpack("<%df" % (len(data) // 4), data) if v]
+        self.assertTrue(vals and all(abs(abs(v) - 1000 / 32768.0) < 0.002 for v in vals), vals[:6])
+        cap = a._capture
+        lb.close()
+        self.assertTrue(wait_for(lambda: cap.stopped.is_set() and out.stopped, 10))
+
+    def test_not_shared_when_the_other_machine_cannot_play(self):
+        a, b, la, lb = self.start((FakeCapture, None), (None, None))
+        time.sleep(0.3)
+        self.assertIsNone(a._capture)
+        self.assertEqual(FakeOutput.instances, [])
+
+
 class I18nTest(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    FILES = ["magicmouse.py", "magicmouse_gui.py", "mm/net.py", "mm/core.py", "mm/mac.py", "mm/win.py"]
+    FILES = ["magicmouse.py", "magicmouse_gui.py", "mm/net.py", "mm/core.py", "mm/mac.py", "mm/win.py", "mm/audio.py"]
     SPEC = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[sdrfx%]")
 
     def tearDown(self):

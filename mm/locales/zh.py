@@ -109,4 +109,13 @@ STRINGS = {
     'Sent %d file(s) to the other machine (%s)': '已将 %d 个文件发送到另一台机器 (%s)',
     'Received %d file(s) from the other machine': '已从另一台机器收到 %d 个文件',
     'Files too large to sync (%s, limit %s).': '文件太大，无法同步 (%s，上限 %s)。',
+    "Sound - play this machine's sound on the other machine": '声音 - 在另一台电脑上播放本机的声音',
+    'Sound sharing is not supported on this machine (macOS 14.2 or later is needed).': '本机不支持共享声音（需要 macOS 14.2 或更高版本）。',
+    'WARNING: the other machine runs an old version or cannot play sound -> sound NOT shared. Update the other machine.': '警告：另一台电脑运行旧版本或无法播放声音 -> 不共享声音。请更新另一台电脑。',
+    'Sound: could not start: %s': '声音：无法启动：%s',
+    "Sound: this machine's sound now plays on the other machine.": '声音：本机的声音现在在另一台电脑上播放。',
+    'If the other machine hears nothing, allow MagicShare in System Settings > Privacy & Security > Screen & System Audio Recording.': '如果另一台电脑听不到声音，请在 系统设置 > 隐私与安全性 > 录屏与系统录音 中允许 MagicShare。',
+    'Sound: playing sound from the other machine.': '声音：正在播放来自另一台电脑的声音。',
+    'Sound: cannot play sound here: %r': '声音：本机无法播放：%r',
+    "Sound: on - this machine's sound will play on the other machine while connected.": '声音：已开启 - 连接后本机的声音将在另一台电脑上播放。',
 }

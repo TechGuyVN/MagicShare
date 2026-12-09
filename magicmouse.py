@@ -16,13 +16,15 @@ import threading
 import time
 import traceback
 
+from mm.audio import platform_audio
 from mm.core import RESTART_EXIT, NeedsRestart, Session
 from mm.i18n import LANGS, set_lang, tr
 from mm.net import Link
 from mm.paths import data_dir
 
 DEFAULTS = {"mode": "auto", "host": None, "port": 24900, "side": None, "password": "", "speed": 1.0,
-            "clipboard": True, "keyboard": True, "ctrl_is_cmd": True, "lang": "en"}
+            "clipboard": True, "keyboard": True, "ctrl_is_cmd": True, "lang": "en",
+            "sound": False}
 
 
 LOG_PATH = os.path.join(data_dir(), "magicmouse.log")
@@ -82,6 +84,8 @@ def load_settings():
                    help="do not sync the clipboard")
     p.add_argument("--no-keyboard", dest="keyboard", action="store_const", const=False,
                    help="do not share the keyboard")
+    p.add_argument("--sound", dest="sound", action="store_const", const=True,
+                   help="move this machine's sound to the other machine (plays there, muted here)")
     p.add_argument("--no-ctrl-cmd", dest="ctrl_is_cmd", action="store_const", const=False,
                    help="do not swap Ctrl (Windows) <-> Command (Mac)")
     p.add_argument("--lang", choices=sorted(LANGS), help="language of messages (default en)")
@@ -162,6 +166,16 @@ def main():
            tr("on" if cfg["clipboard"] else "off"), tr("on" if cfg["keyboard"] else "off")))
     session.clipboard = bool(cfg["clipboard"])
     session.keyboard = bool(cfg["keyboard"])
+    session.sound = bool(cfg["sound"])
+    session.audio = platform_audio()
+    if sys.platform == "win32":
+        try:
+            from mm.audio_win import unmute_after_crash
+            unmute_after_crash()
+        except Exception:
+            pass
+    if session.sound:
+        log(tr("Sound: on - this machine's sound will play on the other machine while connected."))
     if session.clipboard:
         threading.Thread(target=session.clipboard_loop, args=(stop,), daemon=True, name="mm-clip").start()
     link.start()

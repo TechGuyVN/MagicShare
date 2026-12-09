@@ -9,10 +9,12 @@ Toạ độ tuyệt đối không bao giờ được gửi qua mạng. Khi qua c
 theo chiều dọc (0..1), sau đó gửi độ dịch chuyển (dx, dy); máy nhận tự quy đổi
 ra pixel theo độ phân giải của chính nó.
 """
+import sys
 import threading
 import time
 
 from . import clipfmt
+from .audio import Player
 from .i18n import tr
 from .keys import NAMES
 
@@ -63,6 +65,12 @@ class Session:
         self._clip = None  # nội dung clipboard gần nhất đã gửi/nhận (để không gửi vòng lại)
         self.peer_clipx = False  # máy kia nhận được hình/file qua clipboard không
         self._skip_seq = None  # số thứ tự clipboard do chính app đặt (không gửi ngược lại)
+        # Âm thanh: sound=True thì âm thanh máy này được chuyển sang phát ở máy kia.
+        self.sound = False
+        self.peer_sound = False  # máy kia phát được âm thanh không (biết sau khi bắt tay)
+        self.audio = (None, None)  # (Capture, Output) của hệ điều hành, xem mm/audio.py
+        self._capture = None
+        self._player = None
 
     # ------------------------------------------------------------ kết nối
     def on_connected(self, send_fn, peer_w, peer_h):
@@ -82,6 +90,8 @@ class Session:
             self.log(tr("Shared keyboard: on for both machines (keys go to the machine that has the mouse)."))
         self.log(tr("Screen here %dx%d, other machine %dx%d, speed x%.2f")
                  % (r - l, b - t, peer_w, peer_h, self.speed))
+        if self.sound:
+            self._start_sound()
 
     def on_disconnected(self):
         actions = []
@@ -99,13 +109,68 @@ class Session:
             self._fwd.clear()
             self._focus_me = True
             self.state = LOCAL
+            cap, self._capture = self._capture, None
+            player, self._player = self._player, None
         for a in actions:
             a()
+        if cap:
+            cap.stop()
+        if player:
+            player.close()
 
     def _send(self, msg):
         fn = self._send_fn
         if fn:
             fn(msg)
+
+    # ------------------------------------------------------------ âm thanh
+    def can_play_sound(self):
+        return self.audio[1] is not None
+
+    def _start_sound(self):
+        capture_cls = self.audio[0]
+        if capture_cls is None:
+            self.log(tr("Sound sharing is not supported on this machine (macOS 14.2 or later is needed)."))
+            return
+        if not self.peer_sound:
+            self.log(tr("WARNING: the other machine runs an old version or cannot play sound -> sound NOT shared. Update the other machine."))
+            return
+
+        def run():
+            cap = capture_cls(lambda pcm: self._send({"t": "a", "pcm": pcm}), log=self.log)
+            try:
+                cap.start()
+            except Exception as e:
+                self.log(tr("Sound: could not start: %s") % (e,))
+                cap.stop()
+                return
+            with self._lock:
+                keep = self.connected and self._capture is None
+                if keep:
+                    self._capture = cap
+            if not keep:  # mất kết nối trong lúc đang khởi động
+                cap.stop()
+                return
+            self.log(tr("Sound: this machine's sound now plays on the other machine."))
+            if sys.platform == "darwin":
+                self.log(tr("If the other machine hears nothing, allow MagicShare in System Settings > Privacy & Security > Screen & System Audio Recording."))
+        threading.Thread(target=run, daemon=True, name="mm-sound").start()
+
+    def on_audio(self, pcm):
+        """Gói âm thanh từ máy kia: phát ra loa máy này."""
+        output_cls = self.audio[1]
+        if output_cls is None or not pcm:
+            return
+        player = self._player
+        if player is None:
+            with self._lock:
+                if not self.connected:
+                    return
+                if self._player is None:
+                    self._player = Player(output_cls, log=self.log)
+                    self.log(tr("Sound: playing sound from the other machine."))
+                player = self._player
+        player.feed(pcm)
 
     # ------------------------------------------------------------ clipboard
     def _read_clipboard(self):

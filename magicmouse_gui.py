@@ -34,6 +34,7 @@ DEFAULTS = {
     "clipboard": True,
     "keyboard": True,
     "ctrl_is_cmd": True,
+    "sound": False,
     "autostart": False,
     "lang": "en",
 }
@@ -107,6 +108,7 @@ class App:
         self.speed = tk.StringVar(value=str(cfg["speed"]))
         self.keyboard = tk.BooleanVar(value=bool(cfg["keyboard"]))
         self.clipboard = tk.BooleanVar(value=bool(cfg["clipboard"]))
+        self.sound = tk.BooleanVar(value=bool(cfg.get("sound")))
         self.ctrl_is_cmd = tk.BooleanVar(value=bool(cfg["ctrl_is_cmd"]))
         self.autostart = tk.BooleanVar(value=bool(cfg["autostart"]))
         self.show_pw = tk.BooleanVar(value=False)
@@ -173,6 +175,8 @@ class App:
           "Keyboard - keys go to the machine that has the mouse").pack(anchor="w")
         L(ttk.Checkbutton(f, variable=self.clipboard, command=self.feature_changed),
           "Clipboard - copy on one machine, paste on the other").pack(anchor="w")
+        L(ttk.Checkbutton(f, variable=self.sound, command=self.feature_changed),
+          "Sound - play this machine's sound on the other machine").pack(anchor="w")
         if IS_MAC:
             L(ttk.Checkbutton(f, variable=self.ctrl_is_cmd, command=self.feature_changed),
               "Windows Ctrl = Mac Command").pack(anchor="w")
@@ -258,6 +262,7 @@ class App:
             "speed": speed,
             "clipboard": bool(self.clipboard.get()),
             "keyboard": bool(self.keyboard.get()),
+            "sound": bool(self.sound.get()),
             "ctrl_is_cmd": bool(self.ctrl_is_cmd.get()),
             "autostart": bool(self.autostart.get()),
             "lang": self.lang.get(),

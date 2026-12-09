@@ -109,4 +109,13 @@ STRINGS = {
     'Sent %d file(s) to the other machine (%s)': 'Đã gửi %d file sang máy kia (%s)',
     'Received %d file(s) from the other machine': 'Đã nhận %d file từ máy kia',
     'Files too large to sync (%s, limit %s).': 'File quá lớn, không đồng bộ (%s, giới hạn %s).',
+    "Sound - play this machine's sound on the other machine": 'Âm thanh - phát âm thanh của máy này ở máy kia',
+    'Sound sharing is not supported on this machine (macOS 14.2 or later is needed).': 'Máy này không hỗ trợ chia sẻ âm thanh (cần macOS 14.2 trở lên).',
+    'WARNING: the other machine runs an old version or cannot play sound -> sound NOT shared. Update the other machine.': 'CẢNH BÁO: máy kia chạy bản cũ hoặc không phát được âm thanh -> KHÔNG chia sẻ âm thanh. Hãy cập nhật máy kia.',
+    'Sound: could not start: %s': 'Âm thanh: không khởi động được: %s',
+    "Sound: this machine's sound now plays on the other machine.": 'Âm thanh: âm thanh máy này giờ phát ở máy kia.',
+    'If the other machine hears nothing, allow MagicShare in System Settings > Privacy & Security > Screen & System Audio Recording.': 'Nếu máy kia không nghe thấy gì, hãy cho phép MagicShare trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Ghi màn hình & âm thanh hệ thống.',
+    'Sound: playing sound from the other machine.': 'Âm thanh: đang phát âm thanh từ máy kia.',
+    'Sound: cannot play sound here: %r': 'Âm thanh: không phát được ở máy này: %r',
+    "Sound: on - this machine's sound will play on the other machine while connected.": 'Âm thanh: bật - âm thanh máy này sẽ phát ở máy kia khi đã kết nối.',
 }

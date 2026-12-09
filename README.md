@@ -16,6 +16,7 @@ Push the pointer past the edge of one screen and it appears on the other compute
   - **Text**, up to 1 million characters.
   - **Images**, such as screenshots or *Copy Image* in a browser, Preview or Paint.
   - **Files and folders** copied in Finder or Explorer, up to 200 MB per copy.
+- **Shared sound.** Tick *Sound* on a machine and everything it plays (music, videos, calls) moves to the other machine's speakers while the two are connected; that machine goes quiet. Each machine has its own switch.
 - **Zero setup.** No server or client to pick: the first machine started waits, the second one finds it on the LAN automatically.
 - **Safe on shared networks.** Machines only pair with a machine that uses the same password. The clipboard is encrypted, and a connected pair ignores any third machine.
 - **12 languages.** English (default), Tiếng Việt, 中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский, ไทย, Bahasa Indonesia.
@@ -62,6 +63,7 @@ MagicShare asks for each permission it needs and opens the right page in **Syste
 | **Accessibility** | Move the pointer and type on this Mac. |
 | **Input Monitoring** | Read this Mac's mouse and keyboard to send them to the PC. |
 | **Local Network** | Find the PC and talk to it (macOS 15 and later). |
+| **Screen & System Audio Recording** (*System Audio Recording Only*) | Only with *Sound* on: send this Mac's sound to the PC. |
 
 Once everything is allowed, the app restarts its engine by itself; you do not need to click Start again.
 
@@ -78,6 +80,13 @@ Once everything is allowed, the app restarts its engine by itself; you do not ne
 - Received files are unpacked into a temporary folder (`MagicShare-received` in the system temp folder) and put on the clipboard, so you can paste them anywhere. The last 5 transfers are kept.
 - Large copies are compressed, encrypted and sent in small pieces between mouse events, so the pointer does not stutter. A new copy replaces one that is still being sent.
 - Items that password managers mark as sensitive are never sent.
+
+## Sound details
+
+- The machine with *Sound* ticked captures what it plays and mutes its own speakers; the other machine plays it on its default output. Tick *Sound* on both machines to send each one's sound to the other.
+- Sound is sent as uncompressed 48 kHz stereo (about 2 Mbit/s, only while something is playing), encrypted like the clipboard, with about 0.1 s of delay. Use it for media and notifications rather than for lip-synced video.
+- Sending a Mac's sound needs macOS 14.2 or later. Any Mac can play sound coming from the PC.
+- On Windows the speakers are unmuted again when sharing stops, even if the app was closed abruptly (on the next start).
 
 ## How it works
 
@@ -129,6 +138,7 @@ The window saves its settings to `config.json`. On the command line you can copy
 | `keyboard` | share the keyboard | `true` |
 | `ctrl_is_cmd` | Mac only: Windows Ctrl = Mac Command | `true` |
 | `clipboard` | share the clipboard (text, images, files) | `true` |
+| `sound` | move this machine's sound to the other machine (command line: `--sound`) | `false` |
 | `speed` | pointer speed while this machine is being controlled; `"auto"` follows the ratio of the two screen heights | `1.0` |
 | `lang` | language of the window and log: `en`, `vi`, `zh`, `ja`, `ko`, `es`, `fr`, `de`, `pt`, `ru`, `th`, `id` (command line: `--lang`) | `en` |
 

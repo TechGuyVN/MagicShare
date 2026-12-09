@@ -109,4 +109,13 @@ STRINGS = {
     'Sent %d file(s) to the other machine (%s)': '%d 個のファイルを相手のマシンに送信しました (%s)',
     'Received %d file(s) from the other machine': '相手のマシンから %d 個のファイルを受信しました',
     'Files too large to sync (%s, limit %s).': 'ファイルが大きすぎるため同期しません (%s、上限 %s)。',
+    "Sound - play this machine's sound on the other machine": 'サウンド - このマシンの音をもう一方のマシンで再生',
+    'Sound sharing is not supported on this machine (macOS 14.2 or later is needed).': 'このマシンはサウンド共有に対応していません（macOS 14.2 以降が必要です）。',
+    'WARNING: the other machine runs an old version or cannot play sound -> sound NOT shared. Update the other machine.': '警告: もう一方のマシンは古いバージョンか音を再生できません -> サウンドは共有されません。もう一方のマシンを更新してください。',
+    'Sound: could not start: %s': 'サウンド: 開始できません: %s',
+    "Sound: this machine's sound now plays on the other machine.": 'サウンド: このマシンの音はもう一方のマシンで再生されます。',
+    'If the other machine hears nothing, allow MagicShare in System Settings > Privacy & Security > Screen & System Audio Recording.': 'もう一方のマシンで何も聞こえない場合は、システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で MagicShare を許可してください。',
+    'Sound: playing sound from the other machine.': 'サウンド: もう一方のマシンの音を再生中。',
+    'Sound: cannot play sound here: %r': 'サウンド: このマシンで再生できません: %r',
+    "Sound: on - this machine's sound will play on the other machine while connected.": 'サウンド: オン - 接続中はこのマシンの音がもう一方のマシンで再生されます。',
 }

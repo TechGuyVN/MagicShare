@@ -109,4 +109,13 @@ STRINGS = {
     'Sent %d file(s) to the other machine (%s)': '파일 %d개를 다른 컴퓨터로 보냈습니다 (%s)',
     'Received %d file(s) from the other machine': '다른 컴퓨터에서 파일 %d개를 받았습니다',
     'Files too large to sync (%s, limit %s).': '파일이 너무 커서 동기화하지 않습니다 (%s, 한도 %s).',
+    "Sound - play this machine's sound on the other machine": '사운드 - 이 컴퓨터의 소리를 다른 컴퓨터에서 재생',
+    'Sound sharing is not supported on this machine (macOS 14.2 or later is needed).': '이 컴퓨터는 사운드 공유를 지원하지 않습니다 (macOS 14.2 이상 필요).',
+    'WARNING: the other machine runs an old version or cannot play sound -> sound NOT shared. Update the other machine.': '경고: 다른 컴퓨터가 이전 버전이거나 소리를 재생할 수 없습니다 -> 사운드 공유 안 함. 다른 컴퓨터를 업데이트하세요.',
+    'Sound: could not start: %s': '사운드: 시작할 수 없음: %s',
+    "Sound: this machine's sound now plays on the other machine.": '사운드: 이제 이 컴퓨터의 소리가 다른 컴퓨터에서 재생됩니다.',
+    'If the other machine hears nothing, allow MagicShare in System Settings > Privacy & Security > Screen & System Audio Recording.': '다른 컴퓨터에서 아무것도 들리지 않으면 시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 녹음에서 MagicShare를 허용하세요.',
+    'Sound: playing sound from the other machine.': '사운드: 다른 컴퓨터의 소리를 재생 중.',
+    'Sound: cannot play sound here: %r': '사운드: 이 컴퓨터에서 재생할 수 없음: %r',
+    "Sound: on - this machine's sound will play on the other machine while connected.": '사운드: 켜짐 - 연결되면 이 컴퓨터의 소리가 다른 컴퓨터에서 재생됩니다.',
 }
