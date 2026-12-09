@@ -5,8 +5,11 @@ Chạy:  python -m unittest discover -s tests
 import ast
 import os
 import re
+import shutil
 import socket
+import struct
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -15,7 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from mm.i18n import CATALOGS, LANGS, get_lang, set_lang, tr  # noqa: E402
 from mm.core import CONTROLLED, LOCAL, REMOTE, Session  # noqa: E402
-from mm.net import Link, check_ask, check_reply, discover_ask, discover_reply, seal, unseal  # noqa: E402
+from mm import clipfmt  # noqa: E402
+from mm.net import Link, seal_bytes, unseal_bytes, check_ask, check_reply, discover_ask, discover_reply, seal, unseal  # noqa: E402
 
 
 class FakeBackend:
@@ -26,6 +30,8 @@ class FakeBackend:
         self.events = []
         self.buttons_down = False
         self.clip = None
+        self.files = []
+        self.image = None
         self.keys = []
         self.seq = 0
 
@@ -42,12 +48,26 @@ class FakeBackend:
         return self.clip
 
     def set_clipboard(self, text):
-        self.clip = text
+        self.clip, self.files, self.image = text, [], None
         self.seq += 1
 
-    def copy(self, text):
-        """Giả lập người dùng nhấn Ctrl+C."""
-        self.clip = text
+    def get_clipboard_files(self):
+        return list(self.files)
+
+    def set_clipboard_files(self, paths):
+        self.clip, self.files, self.image = None, list(paths), None
+        self.seq += 1
+
+    def get_clipboard_image(self):
+        return self.image
+
+    def set_clipboard_image(self, bmp):
+        self.clip, self.files, self.image = None, [], bmp
+        self.seq += 1
+
+    def copy(self, text=None, files=(), image=None):
+        """Giả lập người dùng nhấn Ctrl+C (chữ, file, hình, hoặc kết hợp)."""
+        self.clip, self.files, self.image = text, list(files), image
         self.seq += 1
 
     def grab(self):
@@ -371,6 +391,62 @@ class ClipboardTest(unittest.TestCase):
         a.backend.copy(big)
         self.assertTrue(wait_for(lambda: b.backend.clip == big, 10))
 
+    def test_image_both_ways(self):
+        a, b = self.run_pair()
+        img = make_bmp(64, 48)
+        a.backend.copy(image=img)
+        self.assertTrue(wait_for(lambda: b.backend.image == img, 10))
+        img2 = make_bmp(5, 7, seed=9)
+        b.backend.copy(image=img2)
+        self.assertTrue(wait_for(lambda: a.backend.image == img2, 10))
+        time.sleep(1.2)  # không dội ngược
+        self.assertEqual((a.backend.seq, b.backend.seq), (2, 2))
+
+    def test_files_and_folders(self):
+        a, b = self.run_pair()
+        src = self.tree()
+        a.backend.copy(text="report.txt", files=[os.path.join(src, "report.txt"), os.path.join(src, "photos")])
+        self.assertTrue(wait_for(lambda: len(b.backend.files) == 2, 10))
+        got = {os.path.basename(p): p for p in b.backend.files}
+        with open(got["report.txt"], encoding="utf-8") as f:
+            self.assertEqual(f.read(), "báo cáo")
+        with open(os.path.join(got["photos"], "sub", "x.bin"), "rb") as f:
+            self.assertEqual(f.read(), bytes(range(256)) * 100)
+        self.assertTrue(os.path.isdir(os.path.join(got["photos"], "empty")))
+        self.assertIsNone(b.backend.clip)  # ưu tiên file hơn tên file dạng chữ
+
+    def test_mouse_keeps_flowing_during_a_big_transfer(self):
+        a, b = self.run_pair()
+        big = make_bmp(1500, 1000, seed=3)  # ~6 MB
+        a.backend.copy(image=big)
+        a.on_local_move(1920, 540, 1, 0)
+        self.assertTrue(wait_for(lambda: b.state == CONTROLLED, 10))
+        t0 = time.time()
+        for _ in range(20):
+            a.on_local_move(1919, 540, 1, 0)
+        self.assertTrue(wait_for(lambda: b.backend.pos is not None and b.backend.pos[0] >= 20, 10))
+        moved = time.time() - t0
+        self.assertTrue(wait_for(lambda: b.backend.image == big, 30))
+        self.assertLess(moved, 2.0)
+
+    def test_text_wins_over_its_picture(self):
+        a, b = pair()
+        a.backend.copy(text="ô A1", image=make_bmp(2, 2))
+        self.assertEqual(a._read_clipboard(), ("text", "ô A1"))
+        a.backend.copy(image=make_bmp(2, 2))
+        self.assertEqual(a._read_clipboard()[0], "image")
+
+    def tree(self):
+        src = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, src, True)
+        with open(os.path.join(src, "report.txt"), "w", encoding="utf-8") as f:
+            f.write("báo cáo")
+        os.makedirs(os.path.join(src, "photos", "sub"))
+        os.makedirs(os.path.join(src, "photos", "empty"))
+        with open(os.path.join(src, "photos", "sub", "x.bin"), "wb") as f:
+            f.write(bytes(range(256)) * 100)
+        return src
+
     def test_disabled_side_ignores_incoming(self):
         a, b = pair()
         b.clipboard = False
@@ -500,6 +576,80 @@ class MultiPairTest(unittest.TestCase):
         self.assertTrue(a.connected and b.connected)
         a.on_local_move(1920, 540, 1, 0)
         self.assertTrue(wait_for(lambda: b.state == CONTROLLED))  # cặp cũ vẫn chạy bình thường
+
+
+def make_bmp(w, h, seed=1):
+    """File BMP 32 bit (dạng truyền qua mạng) với nội dung giả."""
+    px = bytes((i * seed + i // 7) & 0xFF if i % 4 != 3 else 255 for i in range(w * h * 4))
+    dib = struct.pack("<IiiHHIIiiII", 40, w, h, 1, 32, 0, len(px), 0, 0, 0, 0) + px
+    return clipfmt.dib_to_bmp(dib)
+
+
+class ClipFormatTest(unittest.TestCase):
+    def test_windows_dib_with_zero_alpha_becomes_opaque(self):
+        px = bytes([1, 2, 3, 0] * 6)
+        dib = struct.pack("<IiiHHIIiiII", 40, 3, 2, 1, 32, 0, len(px), 0, 0, 0, 0) + px
+        bmp = clipfmt.dib_to_bmp(dib)
+        self.assertEqual(bmp[:2], b"BM")
+        self.assertEqual(struct.unpack_from("<I", bmp, 10)[0], 54)
+        self.assertEqual(bmp[54:58], bytes([1, 2, 3, 255]))
+        self.assertEqual(clipfmt.bmp_size(bmp), (3, 2))
+
+    def test_top_down_v5_bmp_becomes_plain_bottom_up_dib(self):
+        w, h = 2, 2
+        rows = [bytes([1, 1, 1, 255, 2, 2, 2, 255]), bytes([3, 3, 3, 255, 4, 4, 4, 255])]  # hàng trên trước
+        v5 = struct.pack("<IiiHHIIiiII", 124, w, -h, 1, 32, 3, 16, 0, 0, 0, 0)
+        v5 += struct.pack("<IIII", 0xFF0000, 0xFF00, 0xFF, 0xFF000000) + bytes(124 - 56)
+        bmp = b"BM" + struct.pack("<IHHI", 14 + len(v5) + 16, 0, 0, 14 + 124) + v5 + b"".join(rows)
+        dib = clipfmt.bmp_to_dib(bmp)
+        self.assertEqual(struct.unpack_from("<IiiHHI", dib, 0), (40, 2, 2, 1, 32, 0))
+        self.assertEqual(dib[40:], rows[1] + rows[0])  # hàng dưới trước
+
+    def test_24_bit_rows_are_padded(self):
+        w, h = 3, 2  # 9 byte mỗi hàng -> đệm thành 12
+        rows = [bytes(range(9)) + b"\0\0\0", bytes(range(9, 18)) + b"\0\0\0"]
+        info = struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 24, 0, 24, 0, 0, 0, 0)
+        bmp = b"BM" + struct.pack("<IHHI", 14 + 40 + 24, 0, 0, 54) + info + b"".join(rows)
+        self.assertEqual(clipfmt.bmp_to_dib(bmp)[40:], rows[1] + rows[0])
+
+    def test_pack_limit_and_name_clash(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        for d in ("a", "b"):
+            os.makedirs(os.path.join(root, d))
+            with open(os.path.join(root, d, "same.txt"), "w") as f:
+                f.write(d)
+        paths = [os.path.join(root, "a", "same.txt"), os.path.join(root, "b", "same.txt")]
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        got = clipfmt.unpack_files(clipfmt.pack_files(paths), out)
+        self.assertEqual([os.path.basename(p) for p in got], ["same.txt", "same (2).txt"])
+        with self.assertRaises(clipfmt.TooLarge):
+            clipfmt.pack_files(paths, limit=1)
+
+    def test_unpack_never_writes_outside(self):
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("../../evil.txt", "x")
+            z.writestr("/abs.txt", "y")
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        for p in clipfmt.unpack_files(buf.getvalue(), out):
+            self.assertTrue(os.path.realpath(p).startswith(os.path.realpath(out)), p)
+
+    def test_seal_bytes(self):
+        key = b"k" * 32
+        data = os.urandom(3 * 1024 * 1024 + 5)
+        boxed = seal_bytes(key, data)
+        self.assertEqual(unseal_bytes(key, boxed), data)
+        with self.assertRaises(ValueError):
+            unseal_bytes(b"x" * 32, boxed)
+        bad = bytearray(boxed)
+        bad[100] ^= 1
+        with self.assertRaises(ValueError):
+            unseal_bytes(key, bytes(bad))
 
 
 class I18nTest(unittest.TestCase):

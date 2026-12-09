@@ -4,6 +4,8 @@ Một máy chạy server (lắng nghe), máy kia chạy client (kết nối tớ
 Hai bên xác thực lẫn nhau bằng HMAC-SHA256 trên mật khẩu chung.
 """
 import base64
+import collections
+import errno
 import hashlib
 import hmac
 import json
@@ -12,18 +14,26 @@ import random
 import queue
 import secrets
 import socket
+import subprocess
+import sys
 import threading
 import time
+import zlib
 
 from .i18n import tr
 
 PROTO = 1
 TIMEOUT = 5.0  # không nhận được gì trong ngần này giây thì coi như mất kết nối
 MAX_LINE = 8 * 1024 * 1024  # đủ chỗ cho clipboard lớn
+CHUNK = 128 * 1024  # hình/file được chia thành từng mảnh cỡ này, gửi xen giữa các sự kiện chuột
+MAX_BLOB = 400 * 1024 * 1024  # dung lượng tối đa của một lần gửi hình/file (đã mã hoá)
 # Gói dò tìm mang mã HMAC từ mật khẩu chung: chỉ máy cùng mật khẩu mới trả lời nhau, nên
 # nhiều cặp máy (mỗi cặp một mật khẩu) dùng chung một mạng LAN không giẫm chân nhau.
 DISCOVER_ASK, DISCOVER_REPLY = b"MAGICSHARE?", b"MAGICSHARE!"
 DISCOVER_WINDOW = 1.0  # giây gom câu trả lời dò tìm
+LOCAL_NETWORK_BLOCKED = ("macOS is blocking MagicShare from the local network, so the two machines cannot "
+                         "find each other. Turn on MagicShare in System Settings > Privacy & Security > Local Network.")
+LOCAL_NETWORK_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
 
 
 
@@ -51,6 +61,48 @@ def seal(key, text):
     ct = _xor_stream(_subkey(key, b"enc"), nonce, text.encode("utf-8", "replace"))
     tag = hmac.new(_subkey(key, b"mac"), nonce + ct, hashlib.sha256).digest()
     return base64.b64encode(nonce + ct + tag).decode("ascii")
+
+
+def _xor_shake(key, nonce, data):
+    """Mã dòng từ SHAKE-256 (khoá + nonce): nhanh với dữ liệu lớn (hình, file)."""
+    stream = hashlib.shake_256(key + nonce).digest(len(data))
+    out = bytearray(len(data))
+    step = 1 << 20
+    for i in range(0, len(data), step):  # từng 1 MB để không tốn quá nhiều bộ nhớ một lúc
+        a = data[i:i + step]
+        b = stream[i:i + step]
+        out[i:i + len(a)] = (int.from_bytes(a, "big") ^ int.from_bytes(b, "big")).to_bytes(len(a), "big")
+    return bytes(out)
+
+
+def seal_bytes(key, data):
+    nonce = os.urandom(16)
+    ct = _xor_shake(_subkey(key, b"benc"), nonce, data)
+    tag = hmac.new(_subkey(key, b"bmac"), nonce + ct, hashlib.sha256).digest()
+    return nonce + ct + tag
+
+
+def unseal_bytes(key, raw):
+    if len(raw) < 48:
+        raise ValueError(tr("corrupt clipboard"))
+    nonce, ct, tag = raw[:16], raw[16:-32], raw[-32:]
+    want = hmac.new(_subkey(key, b"bmac"), nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, want):
+        raise ValueError(tr("clipboard failed authentication"))
+    return _xor_shake(_subkey(key, b"benc"), nonce, ct)
+
+
+def pack_blob(key, kind, data):
+    """Hình/file -> danh sách thông điệp gửi đi: một header rồi các mảnh (đã nén, mã hoá)."""
+    raw = seal_bytes(key, zlib.compress(kind.encode("ascii") + b"\0" + data, 1))
+    parts = [raw[i:i + CHUNK] for i in range(0, len(raw), CHUNK)] or [b""]
+    return parts
+
+
+def unpack_blob(key, raw):
+    plain = zlib.decompress(unseal_bytes(key, raw))
+    kind, _, data = plain.partition(b"\0")
+    return kind.decode("ascii", "replace"), data
 
 
 def unseal(key, data):
@@ -110,6 +162,27 @@ def check_reply(key, nonce, data):
     return peer_id
 
 
+def net_probe(port=24900):
+    """Chẩn đoán (app.py --net-probe): gửi gói dò tìm và in lỗi/câu trả lời, để biết hệ điều hành
+    có chặn app gửi gói trong mạng LAN không (vd. quyền Local Network trên macOS)."""
+    for target in ("255.255.255.255",):
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        u.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        u.settimeout(1.5)
+        try:
+            u.sendto(DISCOVER_ASK + b"{}", (target, port))
+            print("send %s: ok" % target, flush=True)
+            while True:
+                data, addr = u.recvfrom(512)
+                print("reply from %s: %r" % (addr[0], data[:40]), flush=True)
+        except socket.timeout:
+            pass
+        except OSError as e:
+            print("send %s: %r" % (target, e), flush=True)
+        finally:
+            u.close()
+
+
 class _Conn:
     def __init__(self, sock):
         self.sock = sock
@@ -122,7 +195,7 @@ class _Conn:
         while b"\n" not in self.buf:
             if len(self.buf) > MAX_LINE:
                 raise ConnectionError(tr("line too long"))
-            chunk = self.sock.recv(4096)
+            chunk = self.sock.recv(65536)
             if not chunk:
                 raise ConnectionError(tr("the other machine closed the connection"))
             self.buf += chunk
@@ -143,6 +216,9 @@ class Link:
         self.log = log
         self.stop = threading.Event()
         self._q = None
+        self._bulk = collections.deque()  # mảnh hình/file chờ gửi (ưu tiên thấp hơn chuột/phím)
+        self._blob_id = 0
+        self._rx = None  # hình/file đang nhận dở: {"id", "n", "parts"}
         self._listener = None
         self._ckey = None  # khoá mã hoá clipboard của phiên hiện tại
         self._id = secrets.token_hex(8)  # để phân biệt các máy khi tự chọn vai trò
@@ -150,6 +226,7 @@ class Link:
         self._paired = False  # đang có một kết nối đã xác thực
         self._lock = threading.Lock()
         self._discover_addr = "255.255.255.255"  # test đổi thành 127.0.0.1
+        self._lan_warned = False
         self.status = lambda state: None  # báo giao diện: "connected" / "disconnected"
 
     def start(self):
@@ -168,10 +245,42 @@ class Link:
 
     def send(self, msg):
         q = self._q
-        if q is not None:
-            if msg.get("t") == "clip":
-                msg = {"t": "clip", "d": seal(self._ckey, msg["text"])}
-            q.put(msg)
+        if q is None:
+            return
+        if msg.get("t") == "clipx":
+            # Hình/file: chia mảnh, gửi dần. Bản copy mới thay bản đang gửi dở.
+            parts = pack_blob(self._ckey, msg["kind"], msg["data"])
+            self._blob_id += 1
+            bid = self._blob_id
+            items = [{"t": "bh", "id": bid, "n": len(parts), "size": sum(len(x) for x in parts)}]
+            items += [{"t": "bc", "id": bid, "i": i, "d": base64.b64encode(x).decode("ascii")}
+                      for i, x in enumerate(parts)]
+            self._bulk.clear()
+            self._bulk.extend(items)
+            q.put({"t": "_wake"})
+            return
+        if msg.get("t") == "clip":
+            msg = {"t": "clip", "d": seal(self._ckey, msg["text"])}
+        q.put(msg)
+
+    def _on_blob(self, m):
+        """Ghép các mảnh hình/file; đủ mảnh thì giải mã và chuyển cho Session."""
+        t = m.get("t")
+        if t == "bh":
+            n, size = int(m.get("n", 0)), int(m.get("size", 0))
+            if n <= 0 or size > MAX_BLOB:
+                self._rx = None
+                return
+            self._rx = {"id": m.get("id"), "n": n, "parts": []}
+            return
+        rx = self._rx
+        if not rx or m.get("id") != rx["id"] or m.get("i") != len(rx["parts"]):
+            return  # mảnh của bản đã bị thay, hoặc lạc thứ tự
+        rx["parts"].append(base64.b64decode(str(m.get("d", ""))))
+        if len(rx["parts"]) == rx["n"]:
+            self._rx = None
+            kind, data = unpack_blob(self._ckey, b"".join(rx["parts"]))
+            self.session.on_message({"t": "clipx", "kind": kind, "data": data})
 
     # ------------------------------------------------------------ vòng lặp
     def _listen(self):
@@ -258,7 +367,8 @@ class Link:
                     u.sendto(discover_reply(self.key, nonce, self._id), addr)
             except socket.timeout:
                 continue
-            except OSError:
+            except OSError as e:
+                self._network_error(e)
                 continue
         u.close()
 
@@ -289,12 +399,24 @@ class Link:
                         found[peer_id] = addr[0]
             finally:
                 u.close()
-        except OSError:
-            pass
+        except OSError as e:
+            self._network_error(e)
         if not found:
             return None
         best = max(found)
         return found[best], best
+
+    def _network_error(self, e):
+        """macOS 15+: app chưa có quyền Local Network thì mọi gói gửi vào LAN báo EHOSTUNREACH.
+        Báo một lần và mở đúng trang cài đặt."""
+        if sys.platform != "darwin" or getattr(e, "errno", None) != errno.EHOSTUNREACH or self._lan_warned:
+            return
+        self._lan_warned = True
+        self.log(tr(LOCAL_NETWORK_BLOCKED))
+        try:
+            subprocess.Popen(["open", LOCAL_NETWORK_PANE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
     def _connect_to_server(self, fixed):
         """Thử IP đã cấu hình trước, rồi tự dò tìm. Trả về (socket, None) hoặc (None, lý do)."""
@@ -306,6 +428,7 @@ class Link:
             try:
                 return socket.create_connection((host, self.port), timeout=TIMEOUT), host
             except OSError as e:
+                self._network_error(e)
                 err = "%s: %s" % (host, e)
         return None, err
 
@@ -394,7 +517,7 @@ class Link:
         l, t, r, b = self.session.backend.bounds()
         nonce = secrets.token_hex(16)
         c.send({"t": "hello", "v": PROTO, "nonce": nonce, "w": int(r - l), "h": int(b - t),
-                "clip": bool(self.session.clipboard),
+                "clip": bool(self.session.clipboard), "clipx": bool(self.session.clipboard),
                 "kbd": bool(self.session.keyboard), "side": self.session.side})
         hello = c.recv()
         if hello.get("t") != "hello" or hello.get("v") != PROTO:
@@ -425,6 +548,7 @@ class Link:
     def _apply_hello(self, hello, role):
         self.session.is_server = role == "server"
         self.session.peer_clipboard = bool(hello.get("clip"))
+        self.session.peer_clipx = bool(hello.get("clipx"))
         self.session.peer_keyboard = bool(hello.get("kbd"))
         if role == "client" and hello.get("side") == self.session.side:
             # Hai máy chọn cùng một bên thì không thể đúng; client tự lấy bên ngược lại.
@@ -452,6 +576,8 @@ class Link:
                     self.log(tr("Rejected connection from %s: already connected") % peer)
                 return
             claimed = True
+            self._bulk.clear()
+            self._rx = None
             pw, ph = self._apply_hello(hello, role)
             self._ckey = ckey
             self._q = q
@@ -463,6 +589,13 @@ class Link:
             while not self.stop.is_set():
                 m = c.recv()
                 t = m.get("t")
+                if t in ("bh", "bc"):
+                    try:
+                        self._on_blob(m)
+                    except (ValueError, zlib.error) as e:
+                        self._rx = None
+                        self.log(tr("Clipboard error: %r") % (e,))
+                    continue
                 if t == "clip":
                     m = {"t": "clip", "text": unseal(self._ckey, str(m.get("d", "")))}
                 if t != "p":
@@ -484,13 +617,23 @@ class Link:
                 pass
 
     def _writer(self, c, q):
-        """Gửi thông điệp; gộp các lần di chuyển liên tiếp để không nghẽn mạng."""
+        """Gửi thông điệp; gộp các lần di chuyển liên tiếp để không nghẽn mạng.
+
+        Mảnh hình/file (self._bulk) chỉ được gửi khi không còn chuột/phím chờ, mỗi lần một mảnh,
+        để copy một file lớn không làm chuột bị giật."""
+        bulk = self._bulk
         try:
             while True:
                 try:
-                    batch = [q.get(timeout=1.0)]
+                    batch = [q.get(timeout=0 if bulk else 1.0)]
                 except queue.Empty:
-                    c.send({"t": "p"})  # ping giữ kết nối
+                    if bulk:
+                        try:
+                            c.send(bulk.popleft())
+                        except IndexError:
+                            pass
+                    else:
+                        c.send({"t": "p"})  # ping giữ kết nối
                     continue
                 while True:
                     try:
@@ -501,12 +644,14 @@ class Link:
                 for m in batch:
                     if m is None:
                         return
+                    if m["t"] == "_wake":
+                        continue
                     if m["t"] == "m" and out and out[-1]["t"] == "m":
                         out[-1] = {"t": "m", "x": out[-1]["x"] + m["x"], "y": out[-1]["y"] + m["y"]}
                     else:
                         out.append(m)
-                data = b"".join(_dumps(m) for m in out)
-                c.sock.sendall(data)
+                if out:
+                    c.sock.sendall(b"".join(_dumps(m) for m in out))
         except OSError:
             try:
                 c.sock.close()  # đánh thức luồng đọc

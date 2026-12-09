@@ -17,7 +17,10 @@ def _attach_std_streams():
 
 
 def main():
-    if "--perm-probe" in sys.argv:  # macOS: kiểm tra quyền trong một tiến trình mới (xem mm/mac.py)
+    if "--net-probe" in sys.argv:  # chẩn đoán: gửi gói dò tìm trong LAN và in kết quả
+        from mm.net import net_probe
+        net_probe()
+    elif "--perm-probe" in sys.argv:  # macOS: kiểm tra quyền trong một tiến trình mới (xem mm/mac.py)
         from mm.mac import probe_main
         probe_main()
     elif "--engine" in sys.argv:

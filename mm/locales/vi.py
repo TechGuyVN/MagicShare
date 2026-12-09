@@ -103,4 +103,10 @@ STRINGS = {
     'the other machine runs a different MagicShare version': 'máy kia không dùng cùng phiên bản MagicShare',
     'unknown': 'không rõ',
     'wrong password': 'sai mật khẩu',
+    'macOS is blocking MagicShare from the local network, so the two machines cannot find each other. Turn on MagicShare in System Settings > Privacy & Security > Local Network.': 'macOS đang chặn MagicShare truy cập mạng cục bộ nên hai máy không tìm thấy nhau. Hãy bật MagicShare tại System Settings > Privacy & Security > Local Network.',
+    'Sent image to the other machine (%dx%d)': 'Đã gửi hình sang máy kia (%dx%d)',
+    'Received image from the other machine (%dx%d)': 'Đã nhận hình từ máy kia (%dx%d)',
+    'Sent %d file(s) to the other machine (%s)': 'Đã gửi %d file sang máy kia (%s)',
+    'Received %d file(s) from the other machine': 'Đã nhận %d file từ máy kia',
+    'Files too large to sync (%s, limit %s).': 'File quá lớn, không đồng bộ (%s, giới hạn %s).',
 }

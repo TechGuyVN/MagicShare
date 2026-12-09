@@ -28,6 +28,25 @@ def mac_app_running():
     return bool(out.strip())
 
 
+def mac_finish_bundle(app, identity):
+    """Thêm các khoá Info.plist mà PyInstaller không tự thêm, rồi ký lại gói app.
+
+    NSLocalNetworkUsageDescription: từ macOS 15, app phải được phép "Local Network" mới gửi
+    được gói tin tới máy khác trong LAN (dò tìm, kết nối); thiếu khoá này macOS không hỏi
+    quyền đàng hoàng và mọi gói đều bị chặn (lỗi "No route to host")."""
+    import plistlib
+    path = os.path.join(app, "Contents", "Info.plist")
+    with open(path, "rb") as f:
+        info = plistlib.load(f)
+    info["NSLocalNetworkUsageDescription"] = (
+        "MagicShare finds and connects to your other computer on the local network "
+        "to share the mouse, keyboard and clipboard.")
+    with open(path, "wb") as f:
+        plistlib.dump(info, f)
+    subprocess.run(["codesign", "--force", "--sign", identity or "-", app], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def mac_sign_identity():
     """Chứng chỉ ký cố định nếu có: nhờ nó macOS giữ quyền Accessibility/Input Monitoring
     qua các lần build. Không có thì PyInstaller ký tạm (ad-hoc), mỗi lần build phải cấp quyền lại."""
@@ -85,6 +104,8 @@ def main():
 
     if not os.path.exists(product):
         sys.exit("Build failed: %s not found" % product)
+    if sys.platform == "darwin":
+        mac_finish_bundle(product, identity)
     print("\nDONE: %s" % product)
     if sys.platform == "darwin":
         if identity:

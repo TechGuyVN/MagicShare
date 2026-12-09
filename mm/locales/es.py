@@ -103,4 +103,10 @@ STRINGS = {
     'the other machine runs a different MagicShare version': 'el otro equipo usa otra versión de MagicShare',
     'unknown': 'desconocido',
     'wrong password': 'contraseña incorrecta',
+    'macOS is blocking MagicShare from the local network, so the two machines cannot find each other. Turn on MagicShare in System Settings > Privacy & Security > Local Network.': 'macOS está bloqueando el acceso de MagicShare a la red local, por lo que los dos equipos no pueden encontrarse. Activa MagicShare en System Settings > Privacy & Security > Local Network.',
+    'Sent image to the other machine (%dx%d)': 'Imagen enviada al otro equipo (%dx%d)',
+    'Received image from the other machine (%dx%d)': 'Imagen recibida del otro equipo (%dx%d)',
+    'Sent %d file(s) to the other machine (%s)': '%d archivo(s) enviado(s) al otro equipo (%s)',
+    'Received %d file(s) from the other machine': '%d archivo(s) recibido(s) del otro equipo',
+    'Files too large to sync (%s, limit %s).': 'Archivos demasiado grandes para sincronizar (%s, límite %s).',
 }

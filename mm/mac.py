@@ -15,7 +15,10 @@ from .i18n import tr
 from .keys import mac_tables
 
 try:
-    from AppKit import NSPasteboard, NSPasteboardTypeString
+    from AppKit import (NSBitmapImageFileTypeBMP, NSBitmapImageFileTypePNG, NSBitmapImageRep, NSPasteboard,
+                        NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
+                        NSPasteboardURLReadingFileURLsOnlyKey)
+    from Foundation import NSURL, NSData
 except ImportError:  # thiếu AppKit thì chỉ mất tính năng clipboard
     NSPasteboard = None
 
@@ -133,7 +136,8 @@ def request_permissions(log):
 
 
 class MacBackend:
-    def __init__(self, ctrl_is_cmd=True):
+    def __init__(self, ctrl_is_cmd=True, pasteboard=None):
+        self._pasteboard = pasteboard  # None = clipboard chung của hệ thống (test truyền một bản riêng)
         self._name_to_mac, self._mac_to_name = mac_tables(ctrl_is_cmd)
         self._mods = set()  # keycode các phím bổ trợ đang được bơm giữ
         self._keys_down = set()
@@ -169,14 +173,17 @@ class MacBackend:
         return (p.x, p.y)
 
     # -------------------------------------------------------------- clipboard
+    def _pb(self):
+        return self._pasteboard or NSPasteboard.generalPasteboard()
+
     def clipboard_seq(self):
         if NSPasteboard is None:
             raise RuntimeError(tr("AppKit is missing (pip3 install pyobjc-framework-Cocoa)"))
-        return NSPasteboard.generalPasteboard().changeCount()
+        return self._pb().changeCount()
 
     def get_clipboard(self):
         """Trả về chữ trong clipboard, hoặc None nếu không phải chữ."""
-        pb = NSPasteboard.generalPasteboard()
+        pb = self._pb()
         types = [str(t) for t in (pb.types() or [])]
         # Trình quản lý mật khẩu đánh dấu dữ liệu nhạy cảm bằng các kiểu này: không đồng bộ.
         if "org.nspasteboard.ConcealedType" in types or "org.nspasteboard.TransientType" in types:
@@ -185,9 +192,48 @@ class MacBackend:
         return str(s).replace("\r\n", "\n") if s is not None else None
 
     def set_clipboard(self, text):
-        pb = NSPasteboard.generalPasteboard()
+        pb = self._pb()
         pb.clearContents()
         pb.setString_forType_(text, NSPasteboardTypeString)
+
+    def _private(self, pb):
+        types = [str(t) for t in (pb.types() or [])]
+        return "org.nspasteboard.ConcealedType" in types or "org.nspasteboard.TransientType" in types
+
+    def get_clipboard_files(self):
+        """Đường dẫn các file/thư mục đang được copy (Finder), hoặc [] nếu không có."""
+        pb = self._pb()
+        if self._private(pb):
+            return []
+        urls = pb.readObjectsForClasses_options_([NSURL], {NSPasteboardURLReadingFileURLsOnlyKey: True}) or []
+        return [str(u.path()) for u in urls if u.path()]
+
+    def set_clipboard_files(self, paths):
+        pb = self._pb()
+        pb.clearContents()
+        pb.writeObjects_([NSURL.fileURLWithPath_(p) for p in paths])
+
+    def get_clipboard_image(self):
+        """Hình trong clipboard dưới dạng file BMP (định dạng truyền qua mạng), hoặc None."""
+        pb = self._pb()
+        if self._private(pb):
+            return None
+        data = pb.dataForType_(NSPasteboardTypePNG) or pb.dataForType_(NSPasteboardTypeTIFF)
+        if data is None:
+            return None
+        rep = NSBitmapImageRep.imageRepWithData_(data)
+        bmp = rep.representationUsingType_properties_(NSBitmapImageFileTypeBMP, {}) if rep else None
+        return bytes(bmp) if bmp is not None else None
+
+    def set_clipboard_image(self, bmp):
+        rep = NSBitmapImageRep.imageRepWithData_(NSData.dataWithBytes_length_(bmp, len(bmp)))
+        if rep is None:
+            raise ValueError("unreadable image")
+        png = rep.representationUsingType_properties_(NSBitmapImageFileTypePNG, {})
+        pb = self._pb()
+        pb.clearContents()
+        pb.setData_forType_(png, NSPasteboardTypePNG)
+        pb.setData_forType_(rep.TIFFRepresentation(), NSPasteboardTypeTIFF)
 
     # ------------------------------------------------------------- giữ chuột
     def grab(self):

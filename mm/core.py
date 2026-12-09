@@ -12,6 +12,7 @@ ra pixel theo độ phân giải của chính nó.
 import threading
 import time
 
+from . import clipfmt
 from .i18n import tr
 from .keys import NAMES
 
@@ -24,6 +25,10 @@ INSET = 4  # số pixel cách cạnh khi con trỏ vừa "nhảy" sang, tránh n
 
 def _clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
+
+
+def _mb(n):
+    return "%.1f MB" % (n / 1048576.0)
 
 
 class NeedsRestart(Exception):
@@ -56,6 +61,8 @@ class Session:
         self.clipboard = True
         self.peer_clipboard = True  # máy kia có hỗ trợ clipboard không (biết sau khi bắt tay)
         self._clip = None  # nội dung clipboard gần nhất đã gửi/nhận (để không gửi vòng lại)
+        self.peer_clipx = False  # máy kia nhận được hình/file qua clipboard không
+        self._skip_seq = None  # số thứ tự clipboard do chính app đặt (không gửi ngược lại)
 
     # ------------------------------------------------------------ kết nối
     def on_connected(self, send_fn, peer_w, peer_h):
@@ -101,8 +108,29 @@ class Session:
             fn(msg)
 
     # ------------------------------------------------------------ clipboard
+    def _read_clipboard(self):
+        """Nội dung clipboard máy này: ("files", [đường dẫn]) / ("text", chữ) / ("image", BMP) / None.
+
+        File được xét trước (copy file thì clipboard cũng có tên file dạng chữ), rồi tới chữ
+        (copy ô Excel, đoạn Word thì clipboard có kèm cả hình chụp), cuối cùng mới là hình."""
+        be = self.backend
+        get_files = getattr(be, "get_clipboard_files", None)
+        if get_files:
+            paths = get_files()
+            if paths:
+                return "files", paths
+        text = be.get_clipboard()
+        if text:
+            return "text", text
+        get_image = getattr(be, "get_clipboard_image", None)
+        if get_image:
+            bmp = get_image()
+            if bmp:
+                return "image", bmp
+        return None
+
     def clipboard_loop(self, stop):
-        """Theo dõi clipboard máy này; có nội dung chữ mới thì gửi sang máy kia."""
+        """Theo dõi clipboard máy này; có nội dung mới (chữ, hình, file) thì gửi sang máy kia."""
         be = self.backend
         try:
             seq = be.clipboard_seq()
@@ -114,23 +142,48 @@ class Session:
             try:
                 n = be.clipboard_seq()
                 if n != seq:
-                    text = be.get_clipboard()  # nếu clipboard đang bận sẽ báo lỗi và thử lại vòng sau
-                    seq = n
-                    if text and text != self._clip:
-                        if len(text) > MAX_CLIP:
-                            self.log(tr("Clipboard too large (%d characters), not synced.") % len(text))
-                        else:
-                            pending = text
-                if pending is not None and self.connected:
-                    text, pending = pending, None
-                    if not self.peer_clipboard:
-                        self.log(tr("Clipboard not sent: the other machine does not support it (old version or turned off)."))
+                    if n == self._skip_seq:  # do chính app vừa đặt (nhận từ máy kia)
+                        seq = n
                         continue
-                    self._clip = text
-                    self._send({"t": "clip", "text": text})
-                    self.log(tr("Sent clipboard to the other machine (%d characters)") % len(text))
+                    item = self._read_clipboard()  # clipboard đang bận sẽ báo lỗi và thử lại vòng sau
+                    seq = n
+                    if item and item[0] == "text":
+                        text = item[1]
+                        if text == self._clip:
+                            item = None
+                        elif len(text) > MAX_CLIP:
+                            self.log(tr("Clipboard too large (%d characters), not synced.") % len(text))
+                            item = None
+                    if item:
+                        pending = item
+                if pending is not None and self.connected:
+                    item, pending = pending, None
+                    self._send_clipboard(*item)
             except Exception as e:
                 self.log(tr("Clipboard error: %r") % (e,))
+
+    def _send_clipboard(self, kind, value):
+        if not self.peer_clipboard or (kind != "text" and not self.peer_clipx):
+            self.log(tr("Clipboard not sent: the other machine does not support it (old version or turned off)."))
+            return
+        if kind == "text":
+            self._clip = value
+            self._send({"t": "clip", "text": value})
+            self.log(tr("Sent clipboard to the other machine (%d characters)") % len(value))
+            return
+        self._clip = None
+        if kind == "image":
+            self._send({"t": "clipx", "kind": "image", "data": value})
+            self.log(tr("Sent image to the other machine (%dx%d)") % clipfmt.bmp_size(value))
+            return
+        try:
+            data = clipfmt.pack_files(value)
+        except clipfmt.TooLarge as e:
+            self.log(tr("Files too large to sync (%s, limit %s).")
+                     % (_mb(e.args[0]), _mb(clipfmt.MAX_FILES_BYTES)))
+            return
+        self._send({"t": "clipx", "kind": "files", "data": data})
+        self.log(tr("Sent %d file(s) to the other machine (%s)") % (len(value), _mb(len(data))))
 
     # ---------------------------------------- sự kiện từ chuột vật lý (hook)
     # Trả về True nghĩa là "nuốt" sự kiện, không cho hệ điều hành xử lý.
@@ -223,9 +276,27 @@ class Session:
             self._send({"t": "u", "c": text})
         return True
 
+    def _set_clipboard_x(self, kind, data):
+        """Đặt hình/file nhận từ máy kia vào clipboard máy này."""
+        be = self.backend
+        try:
+            if kind == "image" and hasattr(be, "set_clipboard_image"):
+                be.set_clipboard_image(data)
+                self._skip_seq = be.clipboard_seq()
+                self.log(tr("Received image from the other machine (%dx%d)") % clipfmt.bmp_size(data))
+            elif kind == "files" and hasattr(be, "set_clipboard_files"):
+                paths = clipfmt.unpack_files(data)
+                be.set_clipboard_files(paths)
+                self._skip_seq = be.clipboard_seq()
+                self.log(tr("Received %d file(s) from the other machine") % len(paths))
+            self._clip = None
+        except Exception as e:
+            self.log(tr("Cannot write the clipboard: %r") % (e,))
+
     def _set_clipboard(self, text):
         try:
             self.backend.set_clipboard(text)
+            self._skip_seq = self.backend.clipboard_seq()
             self.log(tr("Received clipboard from the other machine (%d characters)") % len(text))
         except Exception as e:
             self.log(tr("Cannot write the clipboard: %r") % (e,))
@@ -247,6 +318,12 @@ class Session:
             if self.clipboard and isinstance(text, str) and 0 < len(text) <= MAX_CLIP:
                 self._clip = text
                 actions.append(lambda: self._set_clipboard(text))
+        elif t == "clipx":
+            kind, data = m.get("kind"), m.get("data")
+            if self.clipboard and kind in ("image", "files") and isinstance(data, bytes):
+                # giải nén file có thể lâu: làm ở luồng riêng để chuột không bị khựng
+                actions.append(lambda: threading.Thread(target=self._set_clipboard_x, args=(kind, data),
+                                                        daemon=True, name="mm-clipx").start())
         elif t == "enter":
             if self.state == REMOTE:
                 # Hai bên cùng qua cạnh một lúc: server thắng, client nhường.

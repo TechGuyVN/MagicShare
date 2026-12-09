@@ -1,8 +1,10 @@
 """Backend Windows: hook chuột mức thấp (WH_MOUSE_LL) + SendInput. Chỉ dùng thư viện chuẩn."""
 import ctypes
+import struct
 import time
 from ctypes import wintypes
 
+from . import clipfmt
 from .i18n import tr
 from .keys import NAME_TO_WIN, WIN_TO_NAME
 
@@ -81,7 +83,15 @@ kernel32.GlobalLock.argtypes = (wintypes.HGLOBAL,)
 kernel32.GlobalLock.restype = wintypes.LPVOID
 kernel32.GlobalUnlock.argtypes = (wintypes.HGLOBAL,)
 kernel32.GlobalFree.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalSize.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalSize.restype = ctypes.c_size_t
+shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+shell32.DragQueryFileW.argtypes = (wintypes.HANDLE, wintypes.UINT, wintypes.LPWSTR, wintypes.UINT)
+shell32.DragQueryFileW.restype = wintypes.UINT
 CF_UNICODETEXT = 13
+CF_DIB = 8
+CF_HDROP = 15
+DROPEFFECT_COPY = 1
 user32.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
 user32.MapVirtualKeyW.restype = wintypes.UINT
 KEY_EXTENDED, KEY_UP, KEY_UNICODE, KEY_SCANCODE = 0x0001, 0x0002, 0x0004, 0x0008
@@ -143,8 +153,8 @@ class WinBackend:
             time.sleep(0.03)
         return False
 
-    def get_clipboard(self):
-        """Trả về chữ trong clipboard (xuống dòng kiểu \\n), hoặc None nếu không phải chữ."""
+    def _read(self, read):
+        """Mở clipboard, gọi read() (trả None nếu là dữ liệu nhạy cảm), rồi đóng."""
         # Trình quản lý mật khẩu đánh dấu dữ liệu nhạy cảm bằng định dạng này: không đồng bộ.
         secret = user32.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
         if not self._open_clipboard(None):
@@ -152,6 +162,27 @@ class WinBackend:
         try:
             if secret and user32.IsClipboardFormatAvailable(secret):
                 return None
+            return read()
+        finally:
+            user32.CloseClipboard()
+
+    @staticmethod
+    def _data(fmt):
+        """Bytes của một định dạng trong clipboard đang mở, hoặc None."""
+        h = user32.GetClipboardData(fmt)
+        if not h:
+            return None
+        p = kernel32.GlobalLock(h)
+        if not p:
+            return None
+        try:
+            return ctypes.string_at(p, kernel32.GlobalSize(h))
+        finally:
+            kernel32.GlobalUnlock(h)
+
+    def get_clipboard(self):
+        """Trả về chữ trong clipboard (xuống dòng kiểu \\n), hoặc None nếu không phải chữ."""
+        def read():
             h = user32.GetClipboardData(CF_UNICODETEXT)
             if not h:
                 return None
@@ -162,11 +193,32 @@ class WinBackend:
                 return ctypes.wstring_at(p).replace("\r\n", "\n")
             finally:
                 kernel32.GlobalUnlock(h)
-        finally:
-            user32.CloseClipboard()
+        return self._read(read)
 
-    def set_clipboard(self, text):
-        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le", "replace") + b"\0\0"
+    def get_clipboard_files(self):
+        """Đường dẫn các file/thư mục đang được copy (Explorer), hoặc [] nếu không có."""
+        def read():
+            h = user32.GetClipboardData(CF_HDROP)
+            if not h:
+                return []
+            paths = []
+            for i in range(shell32.DragQueryFileW(h, 0xFFFFFFFF, None, 0)):
+                n = shell32.DragQueryFileW(h, i, None, 0)
+                buf = ctypes.create_unicode_buffer(n + 1)
+                shell32.DragQueryFileW(h, i, buf, n + 1)
+                paths.append(buf.value)
+            return paths
+        return self._read(read) or []
+
+    def get_clipboard_image(self):
+        """Hình trong clipboard dưới dạng file BMP (định dạng truyền qua mạng), hoặc None."""
+        def read():
+            dib = self._data(CF_DIB)
+            return clipfmt.dib_to_bmp(dib) if dib and len(dib) > 40 else None
+        return self._read(read)
+
+    def _write(self, items):
+        """Xoá clipboard rồi đặt các cặp (định dạng, bytes)."""
         # Cần một cửa sổ làm chủ clipboard, nếu không SetClipboardData có thể thất bại.
         hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
         try:
@@ -174,20 +226,39 @@ class WinBackend:
                 raise OSError(tr("clipboard is busy in another app"))
             try:
                 user32.EmptyClipboard()
-                h = kernel32.GlobalAlloc(0x0002, len(data))
-                p = kernel32.GlobalLock(h) if h else None
-                if not p:
-                    raise OSError(tr("could not allocate clipboard memory"))
-                ctypes.memmove(p, data, len(data))
-                kernel32.GlobalUnlock(h)
-                if not user32.SetClipboardData(CF_UNICODETEXT, h):
-                    kernel32.GlobalFree(h)
-                    raise OSError(tr("SetClipboardData failed (error %d)") % ctypes.get_last_error())
+                for fmt, data in items:
+                    h = kernel32.GlobalAlloc(0x0002, len(data))
+                    p = kernel32.GlobalLock(h) if h else None
+                    if not p:
+                        raise OSError(tr("could not allocate clipboard memory"))
+                    ctypes.memmove(p, data, len(data))
+                    kernel32.GlobalUnlock(h)
+                    if not user32.SetClipboardData(fmt, h):
+                        kernel32.GlobalFree(h)
+                        raise OSError(tr("SetClipboardData failed (error %d)") % ctypes.get_last_error())
             finally:
                 user32.CloseClipboard()
         finally:
             if hwnd:
                 user32.DestroyWindow(hwnd)
+
+    def set_clipboard(self, text):
+        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-16-le", "replace") + b"\0\0"
+        self._write([(CF_UNICODETEXT, data)])
+
+    def set_clipboard_files(self, paths):
+        # DROPFILES: vị trí danh sách (20), điểm thả (0, 0), fNC = 0, fWide = 1; rồi các đường dẫn
+        # UTF-16 cách nhau bởi ký tự 0, kết thúc bằng hai ký tự 0.
+        names = "".join(p + "\0" for p in paths) + "\0"
+        drop = struct.pack("<IiiII", 20, 0, 0, 0, 1) + names.encode("utf-16-le")
+        effect = user32.RegisterClipboardFormatW("Preferred DropEffect")
+        items = [(CF_HDROP, drop)]
+        if effect:
+            items.append((effect, struct.pack("<I", DROPEFFECT_COPY)))  # dán = chép, không phải cắt
+        self._write(items)
+
+    def set_clipboard_image(self, bmp):
+        self._write([(CF_DIB, clipfmt.bmp_to_dib(bmp))])
 
     # ------------------------------------------------------------- giữ chuột
     def grab(self):
